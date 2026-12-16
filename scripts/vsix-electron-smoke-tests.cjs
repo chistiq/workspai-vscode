@@ -46,16 +46,15 @@ exports.run = async function run() {
   );
 
   const workspace = process.env.WORKSPAI_SMOKE_WORKSPACE;
-  const runCli = (cwd, args) => {
+  const runCli = (cwd, args, expectedExitCodes = [0]) => {
     const result = spawnSync(process.execPath, [runtimeEntry, ...args], {
       cwd,
       encoding: 'utf8',
       timeout: 30_000,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', WORKSPAI_EXTENSION_RUNTIME: '1' },
     });
-    assert.equal(
-      result.status,
-      0,
+    assert.ok(
+      expectedExitCodes.includes(result.status),
       `Workspai ${args.slice(0, 3).join(' ')} failed: ${result.stderr || result.error?.message || result.stdout}`
     );
     return JSON.parse(result.stdout);
@@ -108,7 +107,27 @@ exports.run = async function run() {
     '--json',
   ]);
   assert.equal(created.status, 'success');
-  assert.ok(fs.existsSync(path.join(fixtureParent, 'first-run', '.workspai-workspace')));
+  const createdWorkspace = path.join(fixtureParent, 'first-run');
+  assert.ok(fs.existsSync(path.join(createdWorkspace, '.workspai-workspace')));
+  const verification = runCli(
+    createdWorkspace,
+    [
+      'workspace',
+      'verify',
+      '--strict',
+      '--json',
+      '--scope',
+      'workspace',
+      '--workspace',
+      createdWorkspace,
+    ],
+    [0, 1, 2]
+  );
+  assert.equal(verification.schemaVersion, 'workspai-cli-operation-result-v1');
+  assert.equal(verification.operation, 'workspace verify');
+  assert.equal(verification.artifact?.scope, 'workspace');
+  assert.equal(verification.artifact?.gate?.mode, 'strict');
+  assert.equal(verification.artifact?.gate?.exitCode, verification.exitCode);
   const source = path.join(fixtureParent, 'standalone');
   fs.mkdirSync(source);
   fs.writeFileSync(
@@ -150,6 +169,11 @@ exports.run = async function run() {
   for (const command of [
     'workspai.openDashboardSection',
     'workspai.openIncidentStudio',
+    'workspai.assistant.fixTestFailure',
+    'workspai.assistant.rerunTestItem',
+    'workspai.assistant.selectProfile',
+    'workspai.assistant.manageWorktrees',
+    'workspai.assistant.manageAutomations',
     'workspai.workspaceModel',
     'workspai.workspaceExplain',
     'workspai.workspaceWhy',

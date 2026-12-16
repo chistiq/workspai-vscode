@@ -22,6 +22,7 @@ describe('AI provider catalog', () => {
       'mistral',
       'xai',
       'ollama',
+      'cloudflare',
       'openai-compatible',
     ]);
     expect(new Set(providers.map((provider) => provider.id)).size).toBe(providers.length);
@@ -30,9 +31,13 @@ describe('AI provider catalog', () => {
       expect(provider.label.trim()).not.toBe('');
       expect(provider.description.trim()).not.toBe('');
       if (provider.id !== 'vscode-lm' && provider.id !== 'openai-compatible') {
-        expect(provider.defaultBaseUrl).toMatch(/^https?:\/\//);
+        if (!provider.requiresAccountId) expect(provider.defaultBaseUrl).toMatch(/^https?:\/\//);
         expect(provider.defaultModel).not.toBe('');
         expect(provider.docsUrl).toMatch(/^https:\/\//);
+      }
+      if (provider.starterModel) {
+        expect(provider.modelSuggestions).toContain(provider.starterModel);
+        expect(provider.apiKeyUrl).toMatch(/^https:\/\//);
       }
     }
   });

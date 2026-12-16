@@ -381,6 +381,7 @@ export function SecondarySidebar() {
   const [scope, setScope] = useState<SidebarScope>({});
   const [models, setModels] = useState<SidebarModel[]>([]);
   const [modelsLoadError, setModelsLoadError] = useState<string | null>(null);
+  const [externalModelProvider, setExternalModelProvider] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState<string | null>(
     assistantModelsRef.current[loadAssistantMode()] ?? null
   );
@@ -800,6 +801,7 @@ export function SecondarySidebar() {
         break;
       case 'sidebarAiModelsList':
         setModels(normalizeModels(data.models));
+        setExternalModelProvider(data.external === true);
         setModelsLoadError(typeof data.error === 'string' && data.error.trim() ? data.error : null);
         if (Object.prototype.hasOwnProperty.call(assistantModelsRef.current, assistantMode)) {
           setSelectedModelId(assistantModelsRef.current[assistantMode] ?? null);
@@ -1419,6 +1421,8 @@ export function SecondarySidebar() {
           const transactionClosed = transaction?.state === 'closed';
           const policyRejected = eventData.policyRejected === true;
           const authorizationRejected = eventData.authorizationRejected === true;
+          const routeUnavailable =
+            toolName === 'prepare-workspai-task-context' && toolOutput?.status === 'unavailable';
           recordToolProgress({
             action: toolName,
             status: authorizationRejected
@@ -1427,19 +1431,21 @@ export function SecondarySidebar() {
                 ? 'done'
                 : 'failed',
             phase: authorizationRejected ? 'authorization-rejected' : copy.phase,
-            title: authorizationRejected
-              ? 'Tool blocked before execution'
-              : policyRejected
-                ? 'Verification remains controller-owned'
-                : transactionRestored
-                  ? 'Repair attempt restored'
-                  : changedFiles
-                    ? `${transactionId?.startsWith('scaffold-') ? 'Created' : 'Changed'} ${changedPaths.length} file${changedPaths.length === 1 ? '' : 's'}${(toolOutput?.scaffoldSummary as { truncated?: boolean } | undefined)?.truncated ? ' (partial scan)' : ''}`
-                    : replay && eventType === 'tool.failed'
-                      ? `Observed: ${copy.title}`
-                      : missingPaths > 0 && activityPaths.length === 0
-                        ? 'Source files not found'
-                        : copy.title,
+            title: routeUnavailable
+              ? 'Project guidance unavailable'
+              : authorizationRejected
+                ? 'Tool blocked before execution'
+                : policyRejected
+                  ? 'Verification remains controller-owned'
+                  : transactionRestored
+                    ? 'Repair attempt restored'
+                    : changedFiles
+                      ? `${transactionId?.startsWith('scaffold-') ? 'Created' : 'Changed'} ${changedPaths.length} file${changedPaths.length === 1 ? '' : 's'}${(toolOutput?.scaffoldSummary as { truncated?: boolean } | undefined)?.truncated ? ' (partial scan)' : ''}`
+                      : replay && eventType === 'tool.failed'
+                        ? `Observed: ${copy.title}`
+                        : missingPaths > 0 && activityPaths.length === 0
+                          ? 'Source files not found'
+                          : copy.title,
             summary: policyRejected
               ? 'A duplicate evidence command was blocked. Studio returned the agent to the required causal source-repair path.'
               : transactionRestored
@@ -2095,6 +2101,7 @@ export function SecondarySidebar() {
                 ? data.action
                 : 'none',
             request: typeof data.request === 'string' ? data.request : '',
+            providerIssue: typeof data.providerIssue === 'string' ? data.providerIssue : undefined,
           },
           sessionId
         );
@@ -4474,6 +4481,7 @@ export function SecondarySidebar() {
         onDeleteSession={create.deleteSession}
         models={models}
         modelLoadError={modelsLoadError}
+        externalModelProvider={externalModelProvider}
         selectedModelId={selectedModelId}
         onSelectModel={handleSelectModel}
         onRefreshModels={refreshModels}
@@ -4560,6 +4568,7 @@ export function SecondarySidebar() {
         }
         models={models}
         modelLoadError={modelsLoadError}
+        externalModelProvider={externalModelProvider}
         selectedModelId={selectedModelId}
         onSelectModel={handleSelectModel}
         onRefreshModels={refreshModels}
@@ -4730,6 +4739,7 @@ export function SecondarySidebar() {
         }
         models={models}
         modelLoadError={modelsLoadError}
+        externalModelProvider={externalModelProvider}
         selectedModelId={selectedModelId}
         onSelectModel={handleSelectModel}
         onRefreshModels={refreshModels}

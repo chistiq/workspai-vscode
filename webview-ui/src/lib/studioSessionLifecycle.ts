@@ -33,7 +33,7 @@ export function describeStudioTerminalFailure(input: {
     return {
       title: 'Model quota reached',
       summary:
-        'The AI provider paused requests for this model. Select another model or wait for the quota to reset, then continue this session with the recorded work.',
+        'The AI provider paused requests for this model. Switch providers, choose another model, or wait for your quota to reset. Then continue this session with the recorded work.',
       terminalReason: 'ai-provider-quota',
       connectionFailure: false,
     };
@@ -93,7 +93,7 @@ export function describeStudioTerminalFailure(input: {
     return {
       title: 'AI connection needed',
       summary:
-        'The AI connection was interrupted. Recorded work is retained; reconnect and continue this session. Completed commands must be reviewed before repeating them.',
+        'Recorded work is retained. Reconnect or switch AI providers, then continue this session. Review completed commands before repeating them.',
       ...(error ? { technicalDetail: error } : {}),
       terminalReason,
       connectionFailure: false,

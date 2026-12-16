@@ -18,10 +18,7 @@ import {
 } from './aiToolTransport.js';
 import * as vscode from 'vscode';
 import { Logger } from '../utils/logger';
-import {
-  languageModelSelectionIdentifier,
-  languageModelSupportsExtensionRequests,
-} from './aiModelIdentity.js';
+import { languageModelSelectionIdentifier } from './aiModelIdentity.js';
 import { ModulesCatalogService } from './modulesCatalogService';
 import { run } from '../utils/exec';
 import { buildNpxRapidkitArgs } from '../utils/platformCapabilities';
@@ -38,6 +35,7 @@ import {
   resolvePythonVersion,
 } from './aiProjectContextUtils';
 import {
+  listCallableVSCodeModels,
   resetModelSelectionCache,
   selectModelAuto,
   selectModelWithPreference as selectModelWithPreferenceInternal,
@@ -237,11 +235,10 @@ function isRetryableToolModelError(error: unknown): boolean {
  * Safe to call repeatedly — results stream directly from the LM registry.
  */
 export async function listAvailableModels(): Promise<AvailableModel[]> {
-  const all = (await vscode.lm.selectChatModels()).filter(languageModelSupportsExtensionRequests);
-  return all.map((m) => ({
-    id: languageModelSelectionIdentifier(m),
-    name: m.name ?? m.id,
-    vendor: m.vendor ?? '',
+  return (await listCallableVSCodeModels()).map((model) => ({
+    id: languageModelSelectionIdentifier(model),
+    name: model.name ?? model.id,
+    vendor: model.vendor ?? '',
   }));
 }
 
@@ -260,7 +257,7 @@ export async function requestAIModelToolAction(
   onProgress?: import('./aiProviderStream.js').AIProviderStreamObserver,
   quotaFailures?: Map<string, unknown>
 ): Promise<AIModelToolActionResponse> {
-  const all = (await vscode.lm.selectChatModels()).filter(languageModelSupportsExtensionRequests);
+  const all = await listCallableVSCodeModels();
   const preferred = preferredModelId?.trim();
   let model = preferred
     ? all.find(
@@ -271,7 +268,7 @@ export async function requestAIModelToolAction(
       )
     : undefined;
   if (!model) {
-    model = (await selectModelWithPreferenceInternal()).model;
+    model = (await selectModelWithPreferenceInternal(all)).model;
   }
 
   const safeMessages = redactAIMessageRuntimePaths(messages, pathIdentities);
@@ -680,9 +677,10 @@ export async function streamAIResponse(
   ): Promise<{ model: vscode.LanguageModelChat; modelId: string } | undefined> => {
     // Force re-evaluation to avoid sticky cache repeatedly selecting the failed model.
     resetModelSelectionCache();
+    const all = await listCallableVSCodeModels();
 
     try {
-      const auto = await selectModelAuto();
+      const auto = await selectModelAuto(all);
       if (!isSameModel(auto.model, failedModel)) {
         return auto;
       }
@@ -690,7 +688,6 @@ export async function streamAIResponse(
       // Continue to raw model registry fallback.
     }
 
-    const all = (await vscode.lm.selectChatModels()).filter(languageModelSupportsExtensionRequests);
     const alternative = all.find((candidate) => !isSameModel(candidate, failedModel));
     if (!alternative) {
       return undefined;
@@ -718,7 +715,7 @@ export async function streamAIResponse(
   let modelId: string;
   try {
     if (normalizedPreferredModelId) {
-      const all = await vscode.lm.selectChatModels();
+      const all = await listCallableVSCodeModels();
       const found = all.find(
         (m) =>
           languageModelSelectionIdentifier(m) === normalizedPreferredModelId ||
@@ -733,7 +730,7 @@ export async function streamAIResponse(
         logger.warn(
           `[AI] Requested model "${normalizedPreferredModelId}" not found, falling back to auto`
         );
-        ({ model, modelId } = await selectModelAuto());
+        ({ model, modelId } = await selectModelAuto(all));
       }
     } else {
       ({ model, modelId } = await selectModelAuto());

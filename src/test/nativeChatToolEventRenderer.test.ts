@@ -15,6 +15,18 @@ function event(type: string, data: Record<string, unknown>) {
 }
 
 describe('nativeChatToolEventRenderer', () => {
+  it('displays unavailable project guidance without claiming the route completed', () => {
+    const stream = { markdown: vi.fn(), progress: vi.fn() };
+    const toolName = 'prepare-workspai-task-context';
+    const summary = 'The automatic task route exceeded its time budget.';
+    renderNativeStudioAgentEvent(stream, event('tool.started', { toolName }));
+    renderNativeStudioAgentEvent(
+      stream,
+      event('tool.completed', { toolName, output: { status: 'unavailable', summary } })
+    );
+    expect(stream.progress.mock.calls).toEqual([['Preparing project guidance…'], [summary]]);
+  });
+
   it('projects shared Studio tool lifecycle events into native Chat activity', () => {
     const stream = { markdown: vi.fn(), progress: vi.fn() };
 

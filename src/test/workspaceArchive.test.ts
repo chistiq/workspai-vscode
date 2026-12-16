@@ -12,6 +12,7 @@ import {
   shouldExcludeWorkspaceArchivePath,
   validateWorkspaceArchiveEntries,
   verifyWorkspaceArchive,
+  writeWorkspaceArchive,
   LEGACY_WORKSPACE_ARCHIVE_MANIFEST_PATH,
   resolveWorkspaceArchiveManifestPath,
   WORKSPACE_ARCHIVE_MANIFEST_PATH,
@@ -145,6 +146,31 @@ describe('workspaceArchive', () => {
       'api/src/main.ts',
     ]);
     expect(manifest.files.every((file) => /^[a-f0-9]{64}$/.test(file.sha256))).toBe(true);
+  });
+
+  it('writes a verifiable archive inside its workspace without including a previous export or secrets', async () => {
+    const workspacePath = await makeTempDir('workspai-archive-export-');
+    const archivePath = path.join(workspacePath, 'workspace.workspai-archive.zip');
+    await fs.outputFile(path.join(workspacePath, '.workspai-workspace'), '{}');
+    await fs.outputFile(path.join(workspacePath, WORKSPACE_ARCHIVE_MANIFEST_PATH), '{}');
+    await fs.outputFile(path.join(workspacePath, 'api', 'main.js'), 'export {};');
+    await fs.outputFile(path.join(workspacePath, 'api', '.env'), 'TOKEN=fixture');
+    await fs.ensureDir(path.join(workspacePath, 'empty'));
+    await fs.writeFile(archivePath, 'previous export');
+
+    await writeWorkspaceArchive({ workspacePath, workspaceName: 'demo', archivePath });
+    expect(verifyWorkspaceArchive({ archivePath })).toMatchObject({
+      status: 'passed',
+      fileCount: 2,
+    });
+    const entries = new AdmZip(archivePath).getEntries().map((entry) => entry.entryName);
+    expect(entries).toContain('empty/');
+    expect(entries.filter((name) => name === WORKSPACE_ARCHIVE_MANIFEST_PATH)).toHaveLength(1);
+    expect(entries).not.toContain('api/.env');
+    expect(entries).not.toContain(path.basename(archivePath));
+    expect(
+      (await fs.readdir(workspacePath)).filter((name) => name.startsWith('.workspai-archive-'))
+    ).toEqual([]);
   });
 
   it('extracts only validated Workspai workspace archives to a temporary root', async () => {

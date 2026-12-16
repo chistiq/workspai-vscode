@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaiSettingsPanel } from '../../webview-ui/src/components/WorkspaiSettingsPanel';
 import { useAIProviderSettingsActions } from '../../webview-ui/src/lib/useAIProviderSettingsActions';
 import { listAIProviderDefinitions } from '../core/aiProviderCatalog';
+import { LOCAL_MODELS_VERSION } from '../contracts/localModels';
 
 const { postMessage } = vi.hoisted(() => ({ postMessage: vi.fn() }));
 vi.mock('@/vscode', () => ({ vscode: { postMessage } }));
@@ -138,6 +139,139 @@ describe('provider settings interactions', () => {
     );
   });
 
+  it('detects local Ollama models, ignores unrelated replies, and saves the chosen model', async () => {
+    const config = {
+      ...props(),
+      aiProvider: 'ollama',
+      customAIBaseUrl: 'http://localhost:11434/v1',
+      customAIModel: 'gpt-oss:20b',
+    };
+    await act(async () => root.render(createElement(WorkspaiSettingsPanel, config)));
+    const request = postMessage.mock.calls.find(
+      ([command]) => command === 'discoverOllamaModels'
+    )?.[1];
+    expect(request).toMatchObject({ baseUrl: config.customAIBaseUrl });
+    const reply = (requestId: string) =>
+      act(async () =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: {
+              command: 'ollamaModelsDiscovered',
+              data: { requestId, status: 'ready', models: ['qwen3.5:9b'] },
+            },
+          })
+        )
+      );
+    await reply('old-request');
+    expect(container.textContent).not.toContain('Installed Ollama models');
+    await reply(request.requestId);
+    const dropdown = [...container.querySelectorAll('select')].find((item) =>
+      item.textContent?.includes('Choose an installed model')
+    )!;
+    await act(async () => {
+      dropdown.value = 'qwen3.5:9b';
+      dropdown.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(config.onCustomAIConfigSave).toHaveBeenCalledWith({
+      baseUrl: config.customAIBaseUrl,
+      model: 'qwen3.5:9b',
+    });
+  });
+
+  it('correlates download progress and refreshes the installed Ollama inventory on completion', async () => {
+    const config = {
+      ...props(),
+      aiProvider: 'ollama',
+      customAIBaseUrl: 'http://localhost:11434/v1',
+      customAIModel: 'local-model',
+    };
+    const send = (command: string, data: Record<string, unknown>) =>
+      act(async () =>
+        window.dispatchEvent(new MessageEvent('message', { data: { command, data } }))
+      );
+    await act(async () => root.render(createElement(WorkspaiSettingsPanel, config)));
+    const discover = postMessage.mock.calls.find(
+      ([command]) => command === 'discoverOllamaModels'
+    )!;
+    const download = button('Download Qwen 3.5 · 4B');
+    expect(download.disabled).toBe(true);
+    await send('ollamaModelsDiscovered', {
+      requestId: discover[1].requestId,
+      status: 'unavailable',
+      reason: 'Could not reach Ollama.',
+    });
+    expect(container.querySelector('[aria-label="Local Models"]')?.textContent).toContain(
+      'Could not reach Ollama.'
+    );
+    expect(download.disabled).toBe(true);
+    await act(async () => button('Retry Ollama connection').click());
+    const retry = postMessage.mock.calls
+      .filter(([command]) => command === 'discoverOllamaModels')
+      .at(-1)!;
+    expect(retry[1].requestId).not.toBe(discover[1].requestId);
+    await send('ollamaModelsDiscovered', {
+      requestId: retry[1].requestId,
+      status: 'ready',
+      models: [],
+    });
+    await act(async () => download.click());
+    const [, request] = postMessage.mock.calls.find(
+      ([command]) => command === 'runLocalModelOperation'
+    )!;
+    expect(request).toMatchObject({
+      schemaVersion: LOCAL_MODELS_VERSION,
+      model: 'qwen3.5:4b-q4_K_M',
+      baseUrl: config.customAIBaseUrl,
+      operation: 'pull',
+    });
+    const progress = { ...request, status: 'running', progress: { completed: 2, total: 3 } };
+    await send('localModelOperation', { ...progress, requestId: 'stale-request' });
+    expect(container.querySelector('progress')?.hasAttribute('value')).toBe(false);
+    await send('localModelOperation', progress);
+    expect(container.querySelector('progress')?.value).toBe(2);
+    await send('localModelOperation', {
+      ...request,
+      status: 'succeeded',
+      message: 'Model detected.',
+    });
+    expect(container.textContent).toContain('Model detected.');
+    expect(
+      postMessage.mock.calls.filter(([command]) => command === 'discoverOllamaModels')
+    ).toHaveLength(3);
+  });
+
+  it('lets OpenRouter users connect or cancel from Settings and keeps manual entry available', async () => {
+    const config = {
+      ...props(),
+      aiProvider: 'openrouter',
+      customAIBaseUrl: 'https://openrouter.ai/api/v1',
+      customAIModel: 'openrouter/free',
+      aiProviderStatus: {
+        provider: 'openrouter',
+        label: 'OpenRouter',
+        ready: false,
+        hasApiKey: false,
+      },
+      onOpenRouterConnect: vi.fn(),
+      onOpenRouterCancel: vi.fn(),
+    };
+    await act(async () => root.render(createElement(WorkspaiSettingsPanel, config)));
+    await act(async () => button('Connect with OpenRouter').click());
+    expect(config.onOpenRouterConnect).toHaveBeenCalledOnce();
+    await act(async () =>
+      root.render(
+        createElement(WorkspaiSettingsPanel, {
+          ...config,
+          openRouterBrowserSignIn: { status: 'pending' },
+        })
+      )
+    );
+    expect(container.textContent).toContain('Finish signing in in your browser');
+    await act(async () => button('Cancel sign-in').click());
+    expect(config.onOpenRouterCancel).toHaveBeenCalledOnce();
+    expect(button('Get API key manually')).toBeDefined();
+  });
+
   it('correlates replies by request and provider, suppresses duplicates, and ends pending on errors', async () => {
     let actions!: ReturnType<typeof useAIProviderSettingsActions>;
     function Harness() {
@@ -166,6 +300,34 @@ describe('provider settings interactions', () => {
     expect(actions.pending).toBeNull();
     expect(actions.notice?.message).toBe('Storage unavailable');
     expect(actions.notice).not.toHaveProperty('apiKey');
+  });
+
+  it('allows a provider switch during a test and ignores the superseded health result', async () => {
+    let actions!: ReturnType<typeof useAIProviderSettingsActions>;
+    function Harness() {
+      actions = useAIProviderSettingsActions('gemini');
+      return null;
+    }
+    await act(async () => root.render(createElement(Harness)));
+    await act(async () => {
+      actions.dispatch('testAIProvider');
+      actions.dispatch('setAIProvider', { provider: 'ollama' });
+    });
+    const [, oldTest] = postMessage.mock.calls[0];
+    const [, providerSwitch] = postMessage.mock.calls[1];
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: {
+            command: 'aiProviderSettingsResult',
+            data: { ...oldTest, ok: true, healthCheck: { provider: 'gemini', ok: true } },
+          },
+        })
+      );
+    });
+    expect(actions.pending).toBe('setAIProvider');
+    expect(actions.healthCheck).toBeNull();
+    expect(providerSwitch.provider).toBe('ollama');
   });
 
   it('recovers from a missing acknowledgement without an endless spinner', async () => {

@@ -31,11 +31,14 @@ import { runStudioCodeIntelligenceTool } from './studioCodeIntelligence.js';
 import { studioAssistantIdeCapabilities } from './studioAssistantIdeCapabilities.js';
 import { renderNativeStudioAgentEvent } from './nativeChatToolEventRenderer.js';
 import type { AIModalContext, AIConversationHistoryEntry } from './aiService.js';
+import { readWorkspaiSettings } from './workspaiSettingsBridge.js';
+import { applySelectedAssistantProfile, ASSISTANT_PROFILE_SELECTION } from './assistantSkills.js';
 
 /** Native Ask/Debug use the same routing, model contract, tools and durable session as Sidebar. */
 export async function runNativeAssistantQuestion(input: {
   context: vscode.ExtensionContext;
   scope: AIModalContext;
+  fixedWorktree?: boolean;
   task: string;
   history: AIConversationHistoryEntry[];
   token: vscode.CancellationToken;
@@ -44,6 +47,7 @@ export async function runNativeAssistantQuestion(input: {
   previousSessionId?: string;
   stream: Pick<vscode.ChatResponseStream, 'markdown' | 'progress' | 'button'>;
 }): Promise<{ sessionId?: string; status: string }> {
+  const providerSettings = readWorkspaiSettings();
   let outcome: { sessionId?: string; status: string } = {
     ...(input.previousSessionId ? { sessionId: input.previousSessionId } : {}),
     status: 'answered',
@@ -66,7 +70,11 @@ export async function runNativeAssistantQuestion(input: {
           },
         ],
         input.token,
-        input.modelId
+        input.modelId,
+        [],
+        undefined,
+        undefined,
+        providerSettings
       );
       return response.type === 'tool'
         ? { type: 'tool', toolName: response.toolName, input: response.input }
@@ -96,6 +104,7 @@ export async function runNativeAssistantQuestion(input: {
       const sessionId = sameScope ? previous.id : randomUUID();
       const restored =
         sameScope &&
+        !(input.fixedWorktree && previous.executionTarget) &&
         route.continuesPreviousTask === true &&
         ['waiting-input', 'failed', 'cancelled'].includes(previous.status)
           ? previous
@@ -190,11 +199,22 @@ export async function runNativeAssistantQuestion(input: {
           !scoped && !collectAssistantUserPaths(input.task).length && !restored?.executionTarget,
       });
       registry.register(studioSessionHistoryTool(input.context));
-      registry.register(
-        studioProjectSelectionTool({
-          ideRoots: vscode.workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? [],
-        })
-      );
+      if (!input.fixedWorktree) {
+        registry.register(
+          studioProjectSelectionTool({
+            ideRoots: vscode.workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? [],
+          })
+        );
+      } else {
+        registry.retain(
+          new Set(
+            registry
+              .list()
+              .filter((tool) => !tool.selectsExecutionTarget && tool.name !== 'invoke-host-tool')
+              .map((tool) => tool.name)
+          )
+        );
+      }
       if (scoped) {
         studioAssistantIdeCapabilities(input.context).register(registry, true);
         registerStudioResearchCapability({
@@ -203,14 +223,29 @@ export async function runNativeAssistantQuestion(input: {
           host,
           token: input.token,
           modelId: input.modelId,
+          providerSettings,
         });
       }
+      const profile = scoped
+        ? await applySelectedAssistantProfile({
+            selection: input.context.workspaceState?.get(ASSISTANT_PROFILE_SELECTION),
+            workspace: root,
+            project: input.scope.projectRootPath,
+            registry,
+          })
+        : '';
       const model = createConfiguredStudioAgentModel({
         context: input.context,
-        objective: `Original user request: ${typeof previousRequest === 'string' ? previousRequest : input.task}\nCurrent message: ${input.task}\nResolved intent: ${route.normalizedRequest}`,
+        objective: [
+          `Original user request: ${typeof previousRequest === 'string' ? previousRequest : input.task}\nCurrent message: ${input.task}\nResolved intent: ${route.normalizedRequest}`,
+          profile,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
         restoredSession: restored,
         token: input.token,
         modelId: input.modelId,
+        providerSettings,
         history: input.history,
         reviewAnswerDelivery: true,
         pathIdentities: [

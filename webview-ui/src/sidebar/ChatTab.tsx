@@ -10,6 +10,7 @@ import { ArrowDown } from 'lucide-react';
 import { chatResponseDisplayParts } from './chatResponseParts';
 import { MarkdownRenderer } from '@/components/MarkdownRenderer';
 import { ComposerShell } from './composer/ComposerShell';
+import { openSidebarAIProviderSettings } from './ModelPicker';
 import { ChatSessionBar } from './composer/ChatSessionBar';
 import { ChatToolsDrawer } from './drawers/ChatToolsDrawer';
 import { Drawer } from './drawer/Drawer';
@@ -50,6 +51,7 @@ interface ChatTabProps {
   onSubmit: (question: string, images?: Array<{ mimeType: string; base64: string }>) => void;
   models: SidebarModel[];
   modelLoadError?: string | null;
+  externalModelProvider?: boolean;
   selectedModelId: string | null;
   onSelectModel: (id: string | null) => void;
   onRefreshModels?: () => void;
@@ -562,6 +564,13 @@ function ScopedChatTab(
       {props.composerBanner ? (
         <div className="ws-sidebar__composer-banner">{props.composerBanner}</div>
       ) : null}
+      {activeSession?.status === 'error' && activeSession.terminalReason?.startsWith('ai-provider-') ? (
+        <div className="ws-sidebar__composer-banner">
+          <button type="button" className="ws-sidebar__inline" onClick={openSidebarAIProviderSettings}>
+            Manage AI providers
+          </button>
+        </div>
+      ) : null}
 
       <ComposerShell
         value={prompt}
@@ -574,6 +583,7 @@ function ScopedChatTab(
         onCancel={props.onCancel}
         models={props.models}
         modelLoadError={props.modelLoadError}
+        externalModelProvider={props.externalModelProvider}
         selectedModelId={props.selectedModelId}
         onSelectModel={props.onSelectModel}
         onRefreshModels={props.onRefreshModels}

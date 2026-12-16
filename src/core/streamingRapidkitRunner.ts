@@ -56,6 +56,8 @@ export interface StreamingRunOptions {
   onProgress?: (message: string, event: CliLogEvent) => void;
   /** Cancellation: when it fires the subprocess is killed. */
   signal?: { onCancelled(listener: () => void): void };
+  /** Also prevent spawning if cancellation arrives during the compatibility check. */
+  abortSignal?: AbortSignal;
   /** Injectable spawn (defaults to execa). */
   spawn?: RapidkitSpawn;
   /** Injectable enterprise gate; defaults to the shared fail-closed Workspai CLI gate. */
@@ -81,9 +83,13 @@ const defaultSpawn: RapidkitSpawn = (command, args, options) => {
   let stdoutListener: ((chunk: string) => void) | undefined;
   let stderrListener: ((chunk: string) => void) | undefined;
   let killer: (() => void) | undefined;
+  let cancelled = false;
 
   const completed = (async () => {
     const { execa } = (await import('execa')) as any;
+    if (cancelled) {
+      return { exitCode: 1, stdout: '', stderr: 'Workspai command was cancelled.' };
+    }
     const subprocess = execa(command, args, {
       cwd: options.cwd,
       env: options.env,
@@ -101,11 +107,11 @@ const defaultSpawn: RapidkitSpawn = (command, args, options) => {
       }
     };
 
-    subprocess.stdout?.on('data', (chunk: Buffer | string) => {
-      stdoutListener?.(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
+    subprocess.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdoutListener?.(chunk);
     });
-    subprocess.stderr?.on('data', (chunk: Buffer | string) => {
-      stderrListener?.(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
+    subprocess.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      stderrListener?.(chunk);
     });
 
     const result = await subprocess;
@@ -124,7 +130,10 @@ const defaultSpawn: RapidkitSpawn = (command, args, options) => {
       stderrListener = listener;
     },
     completed,
-    kill: () => killer?.(),
+    kill: () => {
+      cancelled = true;
+      killer?.();
+    },
   };
 };
 
@@ -140,6 +149,7 @@ const defaultSpawn: RapidkitSpawn = (command, args, options) => {
 export async function runRapidkitStreaming<T = unknown>(
   options: StreamingRunOptions
 ): Promise<StreamingRunResult<T>> {
+  options.abortSignal?.throwIfAborted();
   const spawn = options.spawn ?? defaultSpawn;
   const enterpriseGate =
     options.enterpriseGate === undefined ? gateRapidkitCliArgs : options.enterpriseGate;
@@ -149,6 +159,7 @@ export async function runRapidkitStreaming<T = unknown>(
       cwd: options.cwd,
       featureLabel: options.featureLabel ?? 'RapidKit streaming command',
     });
+    options.abortSignal?.throwIfAborted();
     if (!gate.allowed) {
       return {
         exitCode: 1,
@@ -199,11 +210,18 @@ export async function runRapidkitStreaming<T = unknown>(
     stdoutBuffer += chunk;
   });
 
-  options.signal?.onCancelled(() => {
-    subprocess.kill?.();
-  });
-
-  const outcome = await subprocess.completed;
+  const kill = () => subprocess.kill?.();
+  options.signal?.onCancelled(kill);
+  options.abortSignal?.addEventListener('abort', kill, { once: true });
+  let outcome: Awaited<RapidkitSubprocess['completed']>;
+  try {
+    if (options.abortSignal?.aborted) {
+      kill();
+    }
+    outcome = await subprocess.completed;
+  } finally {
+    options.abortSignal?.removeEventListener('abort', kill);
+  }
 
   for (const event of parser.flush()) {
     handleEvent(event);

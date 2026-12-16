@@ -31,11 +31,14 @@ export type StudioTaskContextRequest = ScopedRead & {
   limit?: number;
   view?: 'route' | 'full';
   maxBytes?: number;
+  automatic?: boolean;
+  /** Set only after the host authorizes the scoped Graph metadata refresh. */
+  refreshIfStale?: boolean;
   /** Set only after the host authorizes this exact canonical workspace read. */
   approvedWorkspacePath?: string;
   signal?: AbortSignal;
 };
-export type StudioLifecyclePlanRequest = ScopedRead & { path: string };
+export type StudioLifecyclePlanRequest = ScopedRead & { path: string; checks?: string[] };
 type ScopedRead = StudioReadScope;
 export type StudioIntelligenceReadRunner = (input: {
   command: string[];
@@ -51,28 +54,13 @@ export type StudioIntelligenceReadRunner = (input: {
 
 const runCli: StudioIntelligenceReadRunner = async (input) => {
   const { runRapidkitStreaming } = await import('./streamingRapidkitRunner.js');
-  let listener: (() => void) | undefined;
-  try {
-    return await runRapidkitStreaming({
-      command: input.command,
-      cwd: input.cwd,
-      featureLabel: 'Assistant scoped intelligence retrieval',
-      timeoutMs: 120_000,
-      signal: {
-        onCancelled(callback) {
-          listener = callback;
-          input.signal?.addEventListener('abort', callback, { once: true });
-          if (input.signal?.aborted) {
-            callback();
-          }
-        },
-      },
-    });
-  } finally {
-    if (listener) {
-      input.signal?.removeEventListener('abort', listener);
-    }
-  }
+  return runRapidkitStreaming({
+    command: input.command,
+    cwd: input.cwd,
+    featureLabel: 'Assistant scoped intelligence retrieval',
+    timeoutMs: 120_000,
+    abortSignal: input.signal,
+  });
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -85,6 +73,27 @@ function notCancelled(signal?: AbortSignal): void {
     throw new Error('Intelligence retrieval was cancelled.');
   }
 }
+async function awaitScopedRead<T>(task: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) {
+    return task;
+  }
+  let onAbort: (() => void) | undefined;
+  try {
+    const cancelled = new Promise<never>((_, reject) => {
+      onAbort = () => reject(new Error('Intelligence retrieval was cancelled.'));
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+    return await Promise.race([task, cancelled]);
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+}
 function samePath(left: string, right: string): boolean {
   return process.platform === 'win32'
     ? path.resolve(left).toLowerCase() === path.resolve(right).toLowerCase()
@@ -94,6 +103,10 @@ const fallback =
   'Use source search, language intelligence, diagnostics, project-native checks or other applicable tools. Do not adopt, repair or run the full intelligence chain merely to answer this request.';
 const ROUTE_BYTES = 8192;
 const FULL_CONTEXT_BYTES = 24576;
+const AUTOMATIC_ROUTE_TIMEOUT_MS = 5000;
+export const STUDIO_LIFECYCLE_CHECK_NAME =
+  '^(?:(?:make|package-script)/)?[A-Za-z0-9][A-Za-z0-9:_-]{0,79}$';
+const CHECK_NAME = new RegExp(STUDIO_LIFECYCLE_CHECK_NAME, 'u');
 const SHA256 = /^[a-f0-9]{64}$/u;
 
 function portablePath(value: unknown): value is string {
@@ -197,10 +210,17 @@ function routeActionPathsMatch(packet: Record<string, unknown>): boolean {
     if (action.id === 'source.inspect') {
       return (action.files as unknown[]).every((file) => portablePath(record(file).path));
     }
-    if (action.id !== 'lifecycle.test') {
+    if (action.id !== 'lifecycle.test' && action.id !== 'lifecycle.review') {
       return true;
     }
     const owner = record(action.workspaceOwner);
+    const validation = record(action.validation);
+    const behavior = record(validation.behavior);
+    const checks = [
+      ...(Array.isArray(validation.checks) ? validation.checks : []),
+      ...(Array.isArray(validation.requestedChecks) ? validation.requestedChecks : []),
+      behavior.preview,
+    ];
     return [
       action.cwd,
       action.manifest,
@@ -208,6 +228,12 @@ function routeActionPathsMatch(packet: Record<string, unknown>): boolean {
       action.focus,
       owner.root,
       owner.manifest,
+      behavior.source,
+      ...checks.flatMap((check) => {
+        const command = record(check);
+        const checkOwner = record(command.workspaceOwner);
+        return [command.cwd, command.manifest, checkOwner.root, checkOwner.manifest];
+      }),
     ]
       .filter((value) => value !== undefined)
       .every(portablePath);
@@ -234,21 +260,66 @@ function taskRouteMatches(
   if (packet.status === 'project-selection-required') {
     return true;
   }
+  const graph = record(packet.graph);
+  const preflight = record(record(packet.execution).preflight);
   return (
     taskIdentityMatches(packet, project) &&
     portablePath(record(packet.scope).projectPath) &&
     record(record(packet.execution).projectRoot).relativePath === '.' &&
+    (graph.coverage !== 'project-source-only' || graph.evidence === undefined) &&
+    (!Array.isArray(preflight.blockers) ||
+      preflight.blockers.every((blocker) => portablePath(record(blocker).cwd))) &&
     routeActionPathsMatch(packet) &&
     packetHashMatches(packet)
   );
+}
+
+function taskExecutionGuidance(packet: Record<string, unknown>): string[] {
+  const actions = (packet.actions as unknown[]).map(record);
+  const lifecycle = actions.filter((action) => String(action.id).startsWith('lifecycle.'));
+  const guidance = [];
+  if (record(packet.graph).coverage === 'project-source-only') {
+    guidance.push(
+      'Graph candidates are project-source locators. Inspect live source for relationships or proof.'
+    );
+  }
+  if (record(record(packet.execution).preflight).environment === 'cli-process') {
+    guidance.push(
+      'Preflight reports what the CLI process observed. Verify required tools in the execution environment before replacing or installing any tool.'
+    );
+  }
+  if (lifecycle.length) {
+    guidance.push(
+      'Use argvSequence as separate executable and args calls, in order, at the reported cwd. Treat command as display text. Keep setup separate from verification and use normal approval.',
+      'If lifecycle.select carries --check selectors, pass them verbatim as checks to plan-project-lifecycle after locating the source path.'
+    );
+  }
+  if (lifecycle.some((action) => action.workspacePython !== undefined)) {
+    guidance.push(
+      'For workspace Python fallback, pass the exact workspacePython.executable locator to run-workspace-command. Keep the project cwd and verify the required Python dependencies; the host resolves ownership and asks for approval.'
+    );
+  }
+  if (lifecycle.some((action) => record(action.validation).behavior !== undefined)) {
+    guidance.push(
+      'For browser observation, start a declared preview in its project cwd and verify the actual requested behavior with browser-page or an available browser tool. A successful build alone does not establish that behavior.'
+    );
+  }
+  return guidance;
 }
 
 /** Same retrieval in sidebar, native Ask and repair; no independent graph cache. */
 export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRunner = runCli) {
   return {
     async prepareTaskContext(request: StudioTaskContextRequest): Promise<StudioAgentToolResult> {
+      const deadline = request.automatic
+        ? AbortSignal.timeout(AUTOMATIC_ROUTE_TIMEOUT_MS)
+        : undefined;
+      const signal =
+        deadline && request.signal
+          ? AbortSignal.any([deadline, request.signal])
+          : (deadline ?? request.signal);
       try {
-        notCancelled(request.signal);
+        notCancelled(signal);
         if (
           typeof request.task !== 'string' ||
           !request.task.trim() ||
@@ -279,7 +350,13 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
             `Task context byte budget must be an integer from ${minBytes} to ${FULL_CONTEXT_BYTES}.`
           );
         }
-        const project = await exactTaskProject(request, request.approvedWorkspacePath);
+        const project = await awaitScopedRead(
+          exactTaskProject({ ...request, signal }, request.approvedWorkspacePath),
+          signal
+        );
+        if (request.refreshIfStale && (!request.approvedWorkspacePath || request.automatic)) {
+          throw new Error('Task route refresh requires an explicit scoped workspace approval.');
+        }
         const execute = (useView: 'route' | 'full') =>
           run({
             command: [
@@ -300,14 +377,15 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
               ...(request.approvedWorkspacePath
                 ? ['--workspace', request.approvedWorkspacePath]
                 : []),
+              ...(request.refreshIfStale ? ['--refresh-if-stale'] : []),
               ...(useView === 'route' ? ['--view', 'route'] : []),
             ],
             cwd: project.root,
-            signal: request.signal,
+            signal,
           });
-        notCancelled(request.signal);
-        let execution = await execute(view);
-        notCancelled(request.signal);
+        notCancelled(signal);
+        let execution = await awaitScopedRead(execute(view), signal);
+        notCancelled(signal);
         let resultView = view;
         if (
           view === 'route' &&
@@ -319,9 +397,9 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
         ) {
           resultView = 'full';
           maxBytes = request.maxBytes ?? FULL_CONTEXT_BYTES;
-          execution = await execute(resultView);
+          execution = await awaitScopedRead(execute(resultView), signal);
         }
-        notCancelled(request.signal);
+        notCancelled(signal);
         const context = record(execution.result);
         const scope = record(context.scope);
         const packetTask = record(context.task);
@@ -402,10 +480,29 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
             context,
             instruction: refusal
               ? 'Use the structured recovery and keep the existing execution scope and approvals.'
-              : 'Resolve file and command paths from the selected project root. Use routing evidence with the existing tool and approval policies. Inspect current source before editing and run the relevant check after the last edit.',
+              : 'Resolve file and command paths from the selected project root. Inspect current source before editing and verify after the last edit.',
+            ...(resultView === 'route' && !refusal
+              ? { executionGuidance: taskExecutionGuidance(context) }
+              : {}),
           },
         };
       } catch (error) {
+        if (request.automatic && !request.signal?.aborted) {
+          return {
+            ok: true,
+            output: {
+              authority: 'assistant-task-context-preparation',
+              status: 'unavailable',
+              summary: deadline?.aborted
+                ? 'The automatic task route exceeded its time budget.'
+                : 'No usable automatic task route was returned.',
+              reason: deadline?.aborted
+                ? 'deadline'
+                : (error instanceof Error ? error.message : String(error)).slice(0, 360),
+              instruction: fallback,
+            },
+          };
+        }
         return {
           ok: false,
           error: `${error instanceof Error ? error.message : String(error)} ${fallback}`,
@@ -418,6 +515,15 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
       try {
         if (!portablePath(request.path)) {
           throw new Error('Lifecycle lookup requires a project-relative source path.');
+        }
+        const checks = request.checks ?? [];
+        if (
+          !Array.isArray(checks) ||
+          checks.length > 3 ||
+          checks.some((check) => typeof check !== 'string' || !CHECK_NAME.test(check)) ||
+          new Set(checks).size !== checks.length
+        ) {
+          throw new Error('Supply up to three distinct manifest check names.');
         }
         const project = await exactTaskProject(request);
         const source = path.posix.normalize(request.path.replaceAll('\\', '/')).replace(/\/$/u, '');
@@ -439,6 +545,7 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
             String(ROUTE_BYTES),
             '--strict',
             '--json',
+            ...checks.flatMap((check) => ['--check', check]),
           ],
           cwd: project.root,
           signal: request.signal,

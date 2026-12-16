@@ -4,7 +4,12 @@ import fs from 'fs-extra';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as vscode from 'vscode';
 const { next } = vi.hoisted(() => ({ next: vi.fn() }));
-vi.mock('vscode', () => ({ workspace: { isTrusted: true } }));
+vi.mock('vscode', () => ({
+  workspace: {
+    isTrusted: true,
+    getConfiguration: () => ({ get: (_key: string, fallback: unknown) => fallback }),
+  },
+}));
 vi.mock('../core/configuredStudioAgentModel.js', () => ({
   createConfiguredStudioAgentModel: () => ({ next }),
 }));

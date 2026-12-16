@@ -7,7 +7,7 @@ export function isAIProviderQuotaExhausted(value: unknown): boolean {
   const text = [error?.code, error?.message, typeof value === 'string' ? value : undefined]
     .filter((part): part is string => typeof part === 'string')
     .join(' ');
-  return /\b(?:quota[_-]exceeded|insufficient[_-]quota|billing[_-]hard[_-]limit[_-]reached)\b|monthly (?:credit |usage )?(?:quota|limit)|monthly credit limit|exceeded (?:your |the )?(?:current )?quota|(?:quota|credits?) (?:has been |are )?(?:exhausted|depleted)/i.test(
+  return /\b(?:quota[_ -]?exceeded|insufficient[_-]quota|billing[_-]hard[_-]limit[_-]reached)\b|(?:daily|monthly) (?:credit |usage |chat |request |token )?(?:quota|limit)|exceeded (?:your |the )?(?:current )?quota|(?:quota|credits?) (?:has been |are )?(?:exhausted|depleted)/i.test(
     text
   );
 }

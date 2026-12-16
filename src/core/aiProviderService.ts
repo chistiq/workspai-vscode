@@ -179,6 +179,7 @@ import {
 } from './aiProviderCatalog';
 import { readWorkspaiSettings, type WorkspaiSettingsSnapshot } from './workspaiSettingsBridge';
 import { AIProviderConfigurationError, validateAIProviderBaseUrl } from './aiProviderConfiguration';
+import { isAIProviderQuotaExhausted } from '../contracts/aiProviderQuota.js';
 
 export type { AIProviderKind } from './aiProviderCatalog';
 
@@ -255,6 +256,13 @@ async function getActiveProviderAPIKey(
   return undefined;
 }
 
+export async function hasSavedAIProviderAPIKey(
+  context: vscode.ExtensionContext,
+  provider: AIProviderKind
+): Promise<boolean> {
+  return Boolean(await getActiveProviderAPIKey(context, provider));
+}
+
 export async function setCustomAIAPIKey(
   context: vscode.ExtensionContext,
   apiKey: string,
@@ -312,7 +320,7 @@ export async function getAIProviderStatus(
     };
   }
 
-  const hasApiKey = Boolean(await getActiveProviderAPIKey(context, provider.id));
+  const hasApiKey = await hasSavedAIProviderAPIKey(context, provider.id);
   const hasBaseUrl = settings.customAIBaseUrl.length > 0;
   const hasModel = settings.customAIModel.length > 0;
   const urlError = hasBaseUrl ? validateAIProviderBaseUrl(settings.customAIBaseUrl) : null;
@@ -330,7 +338,11 @@ export async function getAIProviderStatus(
     reason: ready
       ? undefined
       : [
-          !hasBaseUrl ? 'Base URL is missing' : urlError,
+          !hasBaseUrl
+            ? provider.requiresAccountId
+              ? 'Enter a valid Cloudflare Account ID'
+              : 'Base URL is missing'
+            : urlError,
           !hasModel ? 'Model is missing' : null,
           provider.requiresApiKey && !hasApiKey ? 'API key is missing' : null,
         ]
@@ -547,7 +559,7 @@ function providerErrorMessage(label: string, status: number, raw: string, apiKey
     payload && typeof payload === 'object' && 'error' in payload
       ? JSON.stringify((payload as { error?: unknown }).error)
       : raw.slice(0, 240);
-  return sanitizeProviderError(`${label} returned ${status}: ${message}`);
+  return sanitizeProviderError(`${label} AI provider returned ${status}: ${message}`);
 }
 
 function createRequestLifecycle(
@@ -583,6 +595,7 @@ function isDefinitiveProviderFailure(status: number, raw: string): boolean {
     status === 400 ||
     status === 401 ||
     status === 403 ||
+    isAIProviderQuotaExhausted(raw) ||
     /(?:invalid[_ -]?api[_ -]?key|incorrect api key|insufficient[_ -]?quota|billing|payment required|permission denied|forbidden|unsupported model)/i.test(
       raw
     )
@@ -828,7 +841,7 @@ async function askOpenAICompatible(
   const apiKey = await getActiveProviderAPIKey(context, settings.aiProvider);
   const status = await getAIProviderStatus(context, settings);
   if (!status.ready) {
-    throw new Error(status.reason || `${provider.label} is not configured.`);
+    throw new AIProviderConfigurationError(status.reason || `${provider.label} is not configured.`);
   }
   const urlError = validateAIProviderBaseUrl(settings.customAIBaseUrl);
   if (urlError) {
@@ -873,7 +886,7 @@ async function askAnthropic(
   const apiKey = await getActiveProviderAPIKey(context, settings.aiProvider);
   const status = await getAIProviderStatus(context, settings);
   if (!status.ready || !apiKey) {
-    throw new Error(status.reason || `${provider.label} is not configured.`);
+    throw new AIProviderConfigurationError(status.reason || `${provider.label} is not configured.`);
   }
   const urlError = validateAIProviderBaseUrl(settings.customAIBaseUrl);
   if (urlError) {
@@ -957,17 +970,17 @@ function rememberJsonTransport(context: vscode.ExtensionContext, key: string): v
 
 async function askOpenAICompatibleToolAction(
   context: vscode.ExtensionContext,
+  settings: WorkspaiSettingsSnapshot,
   messages: AIMessage[],
   tools: ConfiguredAIProviderTool[],
   token?: vscode.CancellationToken,
   onProgress?: AIProviderStreamObserver
 ): Promise<ConfiguredAIProviderAction> {
-  const settings = readWorkspaiSettings();
   const provider = getAIProviderDefinition(settings.aiProvider);
   const apiKey = await getActiveProviderAPIKey(context, settings.aiProvider);
   const status = await getAIProviderStatus(context, settings);
   if (!status.ready) {
-    throw new Error(status.reason || `${provider.label} is not configured.`);
+    throw new AIProviderConfigurationError(status.reason || `${provider.label} is not configured.`);
   }
   const urlError = validateAIProviderBaseUrl(settings.customAIBaseUrl);
   if (urlError) {
@@ -1135,17 +1148,17 @@ async function askOpenAICompatibleToolAction(
 
 async function askAnthropicToolAction(
   context: vscode.ExtensionContext,
+  settings: WorkspaiSettingsSnapshot,
   messages: AIMessage[],
   tools: ConfiguredAIProviderTool[],
   token?: vscode.CancellationToken,
   onProgress?: AIProviderStreamObserver
 ): Promise<ConfiguredAIProviderAction> {
-  const settings = readWorkspaiSettings();
   const provider = getAIProviderDefinition(settings.aiProvider);
   const apiKey = await getActiveProviderAPIKey(context, settings.aiProvider);
   const status = await getAIProviderStatus(context, settings);
   if (!status.ready || !apiKey) {
-    throw new Error(status.reason || `${provider.label} is not configured.`);
+    throw new AIProviderConfigurationError(status.reason || `${provider.label} is not configured.`);
   }
 
   const lifecycle = createRequestLifecycle(
@@ -1313,10 +1326,10 @@ export async function askConfiguredAIProviderForToolAction(
   preferredModelId?: string,
   pathIdentities: ReadonlyArray<AIMessagePathIdentity> = [],
   onProgress?: AIProviderStreamObserver,
-  quotaFailures?: Map<string, unknown>
+  quotaFailures?: Map<string, unknown>,
+  settings: WorkspaiSettingsSnapshot = readWorkspaiSettings()
 ): Promise<ConfiguredAIProviderAction> {
   const safeMessages = redactAIMessageRuntimePaths(messages, pathIdentities);
-  const settings = readWorkspaiSettings();
   const provider = getAIProviderDefinition(settings.aiProvider);
   // The Studio model picker selects VS Code LM registrations. External
   // providers use the explicitly configured endpoint model and must not report
@@ -1353,12 +1366,12 @@ export async function askConfiguredAIProviderForToolAction(
   };
   if (provider.protocol === 'openai-compatible') {
     return withRequestedModel(
-      await askOpenAICompatibleToolAction(context, safeMessages, tools, token, onProgress)
+      await askOpenAICompatibleToolAction(context, settings, safeMessages, tools, token, onProgress)
     );
   }
   if (provider.protocol === 'anthropic-messages') {
     return withRequestedModel(
-      await askAnthropicToolAction(context, safeMessages, tools, token, onProgress)
+      await askAnthropicToolAction(context, settings, safeMessages, tools, token, onProgress)
     );
   }
   const response =
@@ -1461,11 +1474,12 @@ export async function askConfiguredAIProvider(
   messages: AIMessage[],
   token?: vscode.CancellationToken,
   onTextChunk?: (text: string) => void,
-  preferredModelId?: string
+  preferredModelId?: string,
+  settings: WorkspaiSettingsSnapshot = readWorkspaiSettings()
 ): Promise<{ text: string; provider: AIProviderKind }> {
-  const provider = getAIProviderDefinition(readWorkspaiSettings().aiProvider);
+  const provider = getAIProviderDefinition(settings.aiProvider);
   if (provider.protocol !== 'vscode-lm') {
-    const text = await askExternalProvider(context, messages, token);
+    const text = await askExternalProvider(context, messages, token, settings);
     onTextChunk?.(text);
     return { text, provider: provider.id };
   }

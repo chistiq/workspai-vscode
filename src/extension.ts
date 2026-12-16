@@ -1,6 +1,7 @@
 import { StudioInlineEdit } from './core/studioInlineEdit';
 import { StudioInlineCompletions } from './core/studioInlineCompletions';
 import { registerStudioPublicIntelligenceTools } from './core/studioPublicIntelligenceTools';
+import { manageStudioHostLanguageModelTools } from './core/studioHostLanguageModelTools';
 import { registerStudioNativeDocuments } from './core/studioVSCodeDocuments';
 import { registerStudioNativeBinaryDocuments } from './core/studioNativeBinaryDocuments';
 import { registerStudioSubagentDocuments } from './core/studioSubagentDocuments';
@@ -67,6 +68,10 @@ import {
   WORKSPAI_AI_FLOWS_ONBOARDING_HEADLINE,
 } from './core/workspaiAiNarrative';
 import { WelcomePanel } from './ui/panels/welcomePanel';
+import {
+  canReturnToOpenRouterSettings,
+  stopOpenRouterBrowserSignIn,
+} from './ui/panels/welcomePanelWorkspaiSettingsMessages.js';
 import { clearLegacyWorkspaceGraphState } from './ui/panels/welcomePanelChatBrainLifecycle';
 import { ModulesCatalogService } from './core/modulesCatalogService';
 import { runGatedRapidkitCommandsInTerminal } from './core/gatedRapidkitTerminal';
@@ -75,6 +80,7 @@ import { KitsService } from './core/kitsService';
 import { registerAIDebuggerCommand } from './commands/aiDebugger';
 import { registerWorkspaceBrainCommand } from './commands/workspaceBrain';
 import { registerAIFreeFeatureCommands } from './commands/aiFreeFeatures';
+import { registerAssistantWorkflows } from './commands/assistantWorkflows.js';
 import { WorkspaceMemoryService } from './core/workspaceMemoryService';
 import { registerWorkspaiChatParticipant } from './commands/chatParticipant';
 import { registerModelCacheConfigListener } from './core/aiModelSelection';
@@ -629,12 +635,28 @@ function registerProjectRefreshWatchers(
 }
 
 export async function activate(context: vscode.ExtensionContext) {
+  context.subscriptions.push(
+    vscode.window.registerUriHandler({
+      handleUri: (uri) => {
+        if (canReturnToOpenRouterSettings(context, uri)) {
+          WelcomePanel.openDashboardSectionTab(context, 'settings');
+        }
+      },
+    }),
+    { dispose: () => stopOpenRouterBrowserSignIn(context) }
+  );
   context.subscriptions.push(registerStudioNativeDocuments());
   context.subscriptions.push(registerStudioNativeBinaryDocuments());
   configureBundledCliRuntimeStorage(context.globalStorageUri.fsPath);
   const logger = Logger.getInstance();
   void runOptionalActivationLane(logger, 'public-intelligence-tools', async () => {
     context.subscriptions.push(registerStudioPublicIntelligenceTools());
+    context.subscriptions.push(
+      vscode.commands.registerCommand(
+        'workspai.assistant.manageHostTools',
+        manageStudioHostLanguageModelTools
+      )
+    );
   });
   void runOptionalActivationLane(logger, 'inline-edit', async () => {
     context.subscriptions.push(new StudioInlineEdit(context));
@@ -729,6 +751,7 @@ export async function activate(context: vscode.ExtensionContext) {
       }),
       registerAIDebuggerCommand(context),
       registerWorkspaceBrainCommand(context),
+      ...registerAssistantWorkflows(context),
       ...registerAIFreeFeatureCommands(context)
     );
 
@@ -827,7 +850,7 @@ export async function activate(context: vscode.ExtensionContext) {
             : record.studioMode === 'investigate'
               ? 'investigate'
               : undefined;
-        const isEditorCodeAction = record.source === 'code-action';
+        const isEditorCodeAction = record.source === 'code-action' || record.source === 'testing';
         const project =
           contextItem?.project ||
           (isEditorCodeAction ? undefined : projectExplorer?.getSelectedProject());
@@ -898,7 +921,8 @@ export async function activate(context: vscode.ExtensionContext) {
             : typeof record.prefillQuestion === 'string'
               ? record.prefillQuestion
               : undefined;
-        const isEditorCodeAction = record.source === 'code-action';
+        const isEditorCodeAction =
+          record.source === 'code-action' || record.source === 'automation';
         const ws =
           contextItem?.workspace ||
           (isEditorCodeAction ? undefined : workspaceExplorer?.getSelectedWorkspace());

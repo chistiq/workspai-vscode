@@ -32,12 +32,12 @@ separate Node.js installation, and Python are optional for ordinary coding.
 
 ## One assistant, four ways to work
 
-| Mode | What you get |
-| --- | --- |
-| **Ask** | Read-only answers grounded in source and editor diagnostics. |
-| **Plan** | A plan to review and hand off to Agent in the same project. |
+| Mode      | What you get                                                             |
+| --------- | ------------------------------------------------------------------------ |
+| **Ask**   | Read-only answers grounded in source and editor diagnostics.             |
+| **Plan**  | A plan to review and hand off to Agent in the same project.              |
 | **Agent** | Scoped edits, diffs, command output, and the results of checks that ran. |
-| **Goal** | A durable engineering objective with explicit verification and progress. |
+| **Goal**  | A durable engineering objective with explicit verification and progress. |
 
 ### Search your codebase and find the right test
 
@@ -66,13 +66,23 @@ dependencies before creating the project.
 
 ## Choose your model
 
-Use models exposed by VS Code, including available GitHub Copilot models, or
-configure a provider such as `OpenAI`, `Claude`, `Gemini`, `Kimi`, `DeepSeek`,
-`xAI (Grok)`, or `Ollama`. Tool and image support depends on the model. API
-credentials are stored in VS Code Secret Storage.
+Open **Manage AI providers** from the model menu in Create or Assistant. Use
+models from VS Code, download and manage local models with `Ollama`, or connect `Groq`,
+`OpenRouter`, `Gemini`, or `Cloudflare Workers AI` with your own account. Cloud
+free tiers have provider limits. OpenAI, Claude, `Kimi`, and custom
+OpenAI-compatible endpoints are also supported. Tool and image support depends
+on the model. API credentials are stored in VS Code Secret Storage.
+
+**Connect with OpenRouter** opens browser sign-in and saves the connection when
+you return to VS Code. Provider endpoints and models are stored in User
+Settings on the extension host.
 
 Inline suggestions are opt-in in User Settings. The Assistant can also use supported
 VS Code and MCP tools within the host's permissions.
+
+Open a failed Test Explorer case in Assistant, or use the Workspai view menu
+to select an Assistant profile, open a Git worktree, and schedule workspace
+verification. See [Assistant workflows](docs/GETTING_STARTED.md#test-failures-profiles-worktrees-and-automations).
 
 ## Resources
 

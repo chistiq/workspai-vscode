@@ -13,6 +13,8 @@ export type StudioAgentToolContext = {
   userRequestedPaths?: readonly string[];
   declinedProjectOnboarding?: readonly string[];
   evidenceGeneration?: string;
+  /** Marks a host-initiated, time-bounded task route read. */
+  automaticTaskContext?: boolean;
   approval?: StudioAgentToolApprovalGrant;
   signal: AbortSignal;
   /** Host-only delegation bridge. Never supplied by model arguments or passed to an external tool. */
@@ -70,6 +72,8 @@ export type StudioAgentToolApprovalGrant = {
 export type StudioAgentToolAuthorization = {
   risk: StudioAgentToolRisk;
   approval?: StudioAgentToolApprovalDescriptor;
+  /** Require a new user decision even when the current mode permits guarded writes. */
+  requiresUserApproval?: true;
 };
 
 export type StudioAgentToolResult<T = unknown> = {
@@ -169,5 +173,13 @@ export class StudioAgentToolRegistry {
 
   list(): StudioAgentToolDefinition[] {
     return [...this.tools.values()];
+  }
+
+  retain(names: ReadonlySet<string>): void {
+    for (const name of this.tools.keys()) {
+      if (!names.has(name)) {
+        this.tools.delete(name);
+      }
+    }
   }
 }

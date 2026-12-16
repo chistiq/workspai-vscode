@@ -72,6 +72,7 @@ export type CreateMessage =
       intent: string;
       confidence: 'high' | 'medium' | 'low';
       action: CreateGuidanceAction;
+      providerIssue?: string;
       request: string;
     }
   | {

@@ -12,6 +12,7 @@ interface ComposerShellProps {
   submitDisabled?: boolean;
   models: SidebarModel[];
   modelLoadError?: string | null;
+  externalModelProvider?: boolean;
   selectedModelId: string | null;
   onSelectModel: (id: string | null) => void;
   onRefreshModels?: () => void;
@@ -121,6 +122,7 @@ export function ComposerShell(props: ComposerShellProps) {
             models={props.models}
             selectedId={props.selectedModelId}
             loadError={props.modelLoadError}
+            externalProvider={props.externalModelProvider}
             onSelect={props.onSelectModel}
             onRefreshModels={props.onRefreshModels}
           />

@@ -214,4 +214,22 @@ describe('runRapidkitStreaming', () => {
     });
     expect(spawn).not.toHaveBeenCalled();
   });
+
+  it('does not spawn a late CLI operation after cancelling its capability check', async () => {
+    const controller = new AbortController();
+    const spawn = vi.fn();
+    await expect(
+      runRapidkitStreaming({
+        command: ['agent', 'context', '--json'],
+        cwd: '/tmp/workspace',
+        abortSignal: controller.signal,
+        enterpriseGate: async () => {
+          controller.abort();
+          return { allowed: true };
+        },
+        spawn,
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
 });

@@ -1,5 +1,33 @@
 # Release Notes
 
+## v0.52.0 (December 16, 2026)
+
+**Publication status: Published.**
+
+This release is validated against Workspai CLI 0.84.0. Workspai CLI 0.80.0+
+remains the compatibility floor.
+
+- Agent and Plan prepare a compact task route for the selected project. The
+  route provides live source locators, Graph coverage, and scoped check
+  guidance when the CLI can establish them.
+- Agent can request one-time approval to refresh stale Graph metadata in the
+  selected project's registered workspace.
+- Follow declared check selectors and use the registered workspace's Python
+  interpreter from the project directory with one-time approval.
+- Enable or disable registered VS Code and MCP tools for Assistant from
+  **Manage Assistant Host Tools** in the Workspai view menu.
+- Fix a selected Test Explorer failure, use scoped skills and profiles, work
+  in an independent Git checkout, and schedule strict local verification.
+- Download and manage models in **AI & Models → Ollama → Local Models** and
+  test Assistant tool calling. If Ollama is unavailable, the panel explains
+  why downloads are disabled and offers a connection retry.
+- Sign in to OpenRouter through the browser. Provider connection settings
+  now come from User Settings.
+- Use the Workspai CLI 0.84.0 command inventory, contracts, Assistant
+  references, and integrity-verified npm runtime.
+
+[Full release notes](https://github.com/chistiq/workspai-vscode/blob/main/releases/RELEASE_NOTES_v0.52.0.md)
+
 ## v0.51.2 (November 24, 2026)
 
 ### Easier onboarding with Workspai CLI 0.83.0

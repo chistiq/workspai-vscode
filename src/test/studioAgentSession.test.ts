@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { StudioAgentPersistedSession } from '../core/studioAgentEvents.js';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../core/studioAgentSession.js';
 import { StudioAgentSessionService } from '../core/studioAgentSessionService.js';
 import { StudioAgentToolRegistry } from '../core/studioAgentToolRegistry.js';
+import { resolveAssistantExecutionPolicy } from '../core/assistantExecutionPolicy.js';
 
 class MemoryStore implements StudioAgentSessionStore {
   saved: StudioAgentPersistedSession[] = [];
@@ -106,6 +107,67 @@ function closedCliRepairResult(input?: {
 }
 
 describe('Studio Agent session runtime', () => {
+  it.each([
+    ['agent', '/workspace/billing', true],
+    ['plan', '/workspace/billing', true],
+    ['agent', undefined, false],
+  ] as const)(
+    'prepares route for %s with project %s before the model',
+    async (mode, projectPath, expected) => {
+      const registry = new StudioAgentToolRegistry();
+      const execute = vi.fn(async () => ({ ok: true, output: { status: 'partial' } }));
+      registry.register({
+        name: 'prepare-workspai-task-context',
+        title: 'Prepare task context',
+        description: 'Read project guidance',
+        inputSchema: { type: 'object' },
+        activity: 'inspect',
+        risk: 'read',
+        execute,
+      });
+      const task =
+        '\u0628\u0631\u0631\u0633\u06cc \u067e\u06cc\u06a9\u0631\u0628\u0646\u062f\u06cc';
+      const next = vi.fn<StudioAgentModelAdapter['next']>(async () => ({
+        type: 'report',
+        summary: 'Session inspected.',
+        nextSteps: ['Review the configuration.'],
+      }));
+      const runtime = new StudioAgentSession(
+        {
+          workspacePath: '/workspace',
+          projectPath,
+          cardId: `assistant:${mode}`,
+          assistantMode: mode,
+          executionAuthority: 'workspace',
+          executionPolicy: resolveAssistantExecutionPolicy({
+            selectedMode: mode,
+            requestIntent: 'engineering-task',
+          }),
+          workspaceTrusted: true,
+          permissionLevel: 'default',
+        },
+        { next },
+        registry,
+        new MemoryStore()
+      );
+      await runtime.run('Task plus host-supplied context.', { userRequest: task });
+      expect(execute).toHaveBeenCalledTimes(expected ? 1 : 0);
+      expect(next).toHaveBeenCalled();
+      if (expected) {
+        expect(execute).toHaveBeenCalledWith(
+          { task },
+          expect.objectContaining({
+            workspacePath: '/workspace',
+            projectPath,
+            automaticTaskContext: true,
+          })
+        );
+        expect(next.mock.calls[0][0].recentObservations).toMatchObject([
+          { toolName: 'prepare-workspai-task-context', result: { ok: true } },
+        ]);
+      }
+    }
+  );
   it('keeps three requests in the same chat distinct when each runtime restarts its sequence', async () => {
     const snapshots: StudioAgentPersistedSession[] = [];
     for (let index = 0; index < 3; index++) {
@@ -5295,6 +5357,60 @@ describe('Studio Agent session runtime', () => {
           (event.data as { toolName?: string }).toolName === 'recover-active-blocker'
       )
     ).toHaveLength(1);
+  });
+
+  it('requires an explicitly approved receipt for the selected test before accepting completion', async () => {
+    const registry = new StudioAgentToolRegistry();
+    const execute = vi.fn(async () => ({
+      ok: true,
+      output: { selectedTest: { id: 'selected-case', status: 'passed' } },
+    }));
+    registry.register({
+      name: 'rerun-selected-test',
+      title: 'Rerun the selected test',
+      activity: 'inspect',
+      risk: 'guarded-write',
+      authorize: () => ({
+        risk: 'guarded-write',
+        requiresUserApproval: true,
+        approval: {
+          fingerprint: 'selected-case',
+          title: 'Run this test',
+          summary: 'Run one exact test',
+          execution: 'once',
+          scope: 'project',
+          reasons: [],
+        },
+      }),
+      execute,
+    });
+    const requestToolApproval = vi.fn(async (request: { fingerprint: string }) => ({
+      fingerprint: request.fingerprint,
+      approved: true,
+    }));
+    const session = new StudioAgentSession(
+      {
+        id: 'selected-test-session',
+        workspacePath: '/workspace',
+        cardId: 'assistant:agent',
+        assistantMode: 'agent',
+        permissionLevel: 'autopilot',
+        workspaceTrusted: true,
+        requiresVerifiedCompletion: false,
+        requiredSelectedTestId: 'selected-case',
+        requestToolApproval,
+      },
+      sequenceModel([{ type: 'complete', summary: 'Test passed.' }]),
+      registry,
+      new MemoryStore()
+    );
+    const result = await session.run('Rerun the selected test');
+    expect(result.status).toBe('completed');
+    expect(requestToolApproval).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ approval: expect.objectContaining({ execution: 'once' }) })
+    );
   });
 
   it('fails fast when a model repeatedly misses the action contract', async () => {

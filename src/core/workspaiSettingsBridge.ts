@@ -7,13 +7,18 @@ import {
   normalizeAIProviderKind,
   type AIProviderKind,
 } from './aiProviderCatalog';
-import { AIProviderConfigurationError, validateAIProviderBaseUrl } from './aiProviderConfiguration';
+import {
+  AIProviderConfigurationError,
+  cloudflareWorkersAIBaseUrl,
+  validateAIProviderBaseUrl,
+} from './aiProviderConfiguration';
 
 export type WorkspaiThemeMode = 'auto' | 'light' | 'dark';
 
 export interface WorkspaiAIProviderProfile {
   baseUrl?: string;
   model?: string;
+  accountId?: string;
 }
 
 export interface WorkspaiSettingsSnapshot {
@@ -22,6 +27,7 @@ export interface WorkspaiSettingsSnapshot {
   aiProvider: AIProviderKind;
   customAIBaseUrl: string;
   customAIModel: string;
+  cloudflareAccountId?: string;
   themeMode: WorkspaiThemeMode;
 }
 
@@ -44,21 +50,33 @@ function normalizeProviderProfiles(value: unknown): Record<string, WorkspaiAIPro
       const candidate = profile as Record<string, unknown>;
       const baseUrl = typeof candidate.baseUrl === 'string' ? candidate.baseUrl.trim() : '';
       const model = typeof candidate.model === 'string' ? candidate.model.trim() : '';
-      return [[id, { baseUrl, model } satisfies WorkspaiAIProviderProfile]];
+      const accountId =
+        id === 'cloudflare' && typeof candidate.accountId === 'string'
+          ? candidate.accountId.trim()
+          : undefined;
+      return [[id, { baseUrl, model, ...(accountId && { accountId }) }]];
     })
   );
 }
 
+// Provider credentials and the user's choice of where to send requests belong
+// to the same authority, including when opening a previously trusted repository.
+function readUserAISetting<T>(config: vscode.WorkspaceConfiguration, key: string, fallback: T): T {
+  const inspected = config.inspect?.<T>(key);
+  if (inspected?.workspaceValue !== undefined || inspected?.workspaceFolderValue !== undefined) {
+    return inspected.globalValue ?? inspected.defaultValue ?? fallback;
+  }
+  return config.get(key, fallback);
+}
+
 export function readWorkspaiSettings(): WorkspaiSettingsSnapshot {
   const config = vscode.workspace.getConfiguration('workspai');
-  const preferredModel = config.get<string>('preferredModel', 'auto');
+  const preferredModel = readUserAISetting(config, 'preferredModel', 'auto');
   const aiStreamTimeoutMs = config.get<number>('aiStreamTimeoutMs', 45_000);
-  const aiProvider = normalizeAIProviderKind(config.get<string>('aiProvider', 'vscode-lm'));
-  const legacyBaseUrl = config.get<string>('customAIBaseUrl', '');
-  const legacyModel = config.get<string>('customAIModel', '');
-  const profiles = normalizeProviderProfiles(
-    config.get<Record<string, WorkspaiAIProviderProfile>>('aiProviderProfiles', {})
-  );
+  const aiProvider = normalizeAIProviderKind(readUserAISetting(config, 'aiProvider', 'vscode-lm'));
+  const legacyBaseUrl = readUserAISetting(config, 'customAIBaseUrl', '');
+  const legacyModel = readUserAISetting(config, 'customAIModel', '');
+  const profiles = normalizeProviderProfiles(readUserAISetting(config, 'aiProviderProfiles', {}));
   const provider = getAIProviderDefinition(aiProvider);
   const profile = profiles[aiProvider];
   const themeMode = config.get<string>('themeMode', 'auto');
@@ -73,12 +91,14 @@ export function readWorkspaiSettings(): WorkspaiSettingsSnapshot {
         ? aiStreamTimeoutMs
         : 45_000,
     aiProvider,
-    customAIBaseUrl:
-      (provider.configurableBaseUrl ? profile?.baseUrl : provider.defaultBaseUrl) ||
-      (aiProvider === 'openai-compatible' && typeof legacyBaseUrl === 'string'
-        ? legacyBaseUrl.trim()
-        : '') ||
-      provider.defaultBaseUrl,
+    customAIBaseUrl: provider.requiresAccountId
+      ? cloudflareWorkersAIBaseUrl(profile?.accountId ?? '')
+      : (provider.configurableBaseUrl ? profile?.baseUrl : provider.defaultBaseUrl) ||
+        (aiProvider === 'openai-compatible' && typeof legacyBaseUrl === 'string'
+          ? legacyBaseUrl.trim()
+          : '') ||
+        provider.defaultBaseUrl,
+    ...(provider.requiresAccountId ? { cloudflareAccountId: profile?.accountId ?? '' } : {}),
     customAIModel:
       profile?.model ||
       (aiProvider === 'openai-compatible' && typeof legacyModel === 'string'
@@ -120,27 +140,29 @@ export async function setWorkspaiPreferredModel(modelId: string): Promise<string
     typeof modelId === 'string' && modelId.trim().length > 0 ? modelId.trim() : 'auto';
   await vscode.workspace
     .getConfiguration('workspai')
-    .update(
-      'preferredModel',
-      normalized,
-      configurationTarget(vscode.workspace.getConfiguration('workspai'), 'preferredModel')
-    );
+    .update('preferredModel', normalized, vscode.ConfigurationTarget.Global);
   resetModelSelectionCache();
   return normalized;
 }
 
-export async function setWorkspaiAIProvider(provider: string): Promise<WorkspaiSettingsSnapshot> {
+export async function setWorkspaiAIProvider(
+  provider: string,
+  options?: { preferStarterModel: boolean }
+): Promise<WorkspaiSettingsSnapshot> {
   if (!isAIProviderKind(provider)) {
     throw new AIProviderConfigurationError('Unknown AI provider.');
   }
-  const normalized = normalizeAIProviderKind(provider);
-  await vscode.workspace
-    .getConfiguration('workspai')
-    .update(
-      'aiProvider',
-      normalized,
-      configurationTarget(vscode.workspace.getConfiguration('workspai'), 'aiProvider')
-    );
+  const config = vscode.workspace.getConfiguration('workspai');
+  const definition = getAIProviderDefinition(provider);
+  if (
+    options?.preferStarterModel &&
+    definition.starterModel &&
+    definition.starterModel !== definition.defaultModel &&
+    !normalizeProviderProfiles(readUserAISetting(config, 'aiProviderProfiles', {}))[provider]?.model
+  ) {
+    await setWorkspaiCustomAIConfig({ provider, model: definition.starterModel });
+  }
+  await config.update('aiProvider', provider, vscode.ConfigurationTarget.Global);
   resetModelSelectionCache();
   return readWorkspaiSettings();
 }
@@ -149,25 +171,32 @@ export async function setWorkspaiCustomAIConfig(input: {
   provider?: string;
   baseUrl?: string;
   model?: string;
+  accountId?: string;
 }): Promise<WorkspaiSettingsSnapshot> {
   const config = vscode.workspace.getConfiguration('workspai');
   if (input.provider !== undefined && !isAIProviderKind(input.provider)) {
     throw new AIProviderConfigurationError('Unknown AI provider.');
   }
   const provider =
-    input.provider ?? normalizeAIProviderKind(config.get<string>('aiProvider', 'vscode-lm'));
+    input.provider ?? normalizeAIProviderKind(readUserAISetting(config, 'aiProvider', 'vscode-lm'));
   if (provider === 'vscode-lm') {
     return readWorkspaiSettings();
   }
-  const profiles = normalizeProviderProfiles(
-    config.get<Record<string, WorkspaiAIProviderProfile>>('aiProviderProfiles', {})
-  );
+  const profiles = normalizeProviderProfiles(readUserAISetting(config, 'aiProviderProfiles', {}));
   const previous = profiles[provider] ?? {};
   const definition = getAIProviderDefinition(provider);
-  const baseUrl = definition.configurableBaseUrl
-    ? (input.baseUrl?.trim() ?? previous.baseUrl ?? definition.defaultBaseUrl)
-    : definition.defaultBaseUrl;
-  const model = input.model?.trim() ?? previous.model ?? definition.defaultModel;
+  const accountId = definition.requiresAccountId
+    ? (input.accountId?.trim() ?? previous.accountId ?? '')
+    : undefined;
+  const baseUrl = definition.requiresAccountId
+    ? cloudflareWorkersAIBaseUrl(accountId ?? '')
+    : definition.configurableBaseUrl
+      ? (input.baseUrl?.trim() ?? (previous.baseUrl || definition.defaultBaseUrl))
+      : definition.defaultBaseUrl;
+  if (definition.requiresAccountId && !baseUrl) {
+    throw new AIProviderConfigurationError('Enter the 32-character Cloudflare Account ID.');
+  }
+  const model = input.model?.trim() ?? (previous.model || definition.defaultModel);
   const error = validateAIProviderBaseUrl(baseUrl);
   if (error) {
     throw new AIProviderConfigurationError(error);
@@ -175,29 +204,18 @@ export async function setWorkspaiCustomAIConfig(input: {
   if (!model) {
     throw new AIProviderConfigurationError('Model is missing.');
   }
-  profiles[provider] = {
-    baseUrl,
-    model,
-  };
-  await config.update(
-    'aiProviderProfiles',
-    profiles,
-    configurationTarget(config, 'aiProviderProfiles')
-  );
+  profiles[provider] = accountId ? { accountId, model } : { baseUrl, model };
+  await config.update('aiProviderProfiles', profiles, vscode.ConfigurationTarget.Global);
   if (provider === 'openai-compatible') {
     if (typeof input.baseUrl === 'string') {
       await config.update(
         'customAIBaseUrl',
         input.baseUrl.trim(),
-        configurationTarget(config, 'customAIBaseUrl')
+        vscode.ConfigurationTarget.Global
       );
     }
     if (typeof input.model === 'string') {
-      await config.update(
-        'customAIModel',
-        input.model.trim(),
-        configurationTarget(config, 'customAIModel')
-      );
+      await config.update('customAIModel', input.model.trim(), vscode.ConfigurationTarget.Global);
     }
   }
   return readWorkspaiSettings();

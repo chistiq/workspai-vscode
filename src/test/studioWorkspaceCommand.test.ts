@@ -8,6 +8,7 @@ import { promises as nativeFs } from 'node:fs';
 import {
   assertStudioWorkspaceCommandApproval,
   describeStudioWorkspaceCommandFailure,
+  resolveStudioWorkspaceCommandExecutionPlan,
   resolveStudioWorkspaceCommandPlan,
   runStudioWorkspaceCommand,
 } from '../core/studioWorkspaceCommand.js';
@@ -19,6 +20,64 @@ afterEach(async () => {
 });
 
 describe('Studio workspace command capability policy', () => {
+  it.skipIf(process.platform === 'win32')(
+    'binds the shared Python locator, approval and cwd to a registered project',
+    async () => {
+      const workspacePath = await fs.realpath(
+        await fs.mkdtemp(path.join(os.tmpdir(), 'workspai-shared-python-'))
+      );
+      roots.push(workspacePath);
+      const projectPath = path.join(workspacePath, 'selected');
+      const python = path.join(workspacePath, '.venv/bin/python');
+      await fs.ensureDir(projectPath);
+      await fs.outputJSON(path.join(workspacePath, '.workspai/workspace.json'), {
+        workspace_name: 'team',
+      });
+      await fs.outputJSON(path.join(workspacePath, '.workspai/workspace.contract.json'), {
+        workspace: { name: 'team' },
+        projects: [{ slug: 'selected', relativePath: 'selected' }],
+      });
+      // POSIX virtual environments use this same executable symlink pattern.
+      await fs.ensureSymlink(process.execPath, python);
+      const request = {
+        executable: 'workspace:.venv/bin/python',
+        args: ['--version'],
+        purpose: 'inspect' as const,
+      };
+      const plan = await resolveStudioWorkspaceCommandExecutionPlan({
+        workspacePath,
+        projectPath,
+        request,
+      });
+      expect(plan).toMatchObject({
+        executable: python,
+        cwd: projectPath,
+        requiresExplicitApproval: true,
+        allowedApprovalExecutions: ['once'],
+      });
+      expect(() => assertStudioWorkspaceCommandApproval({ plan })).toThrow(/approval/i);
+      await expect(
+        resolveStudioWorkspaceCommandExecutionPlan({ workspacePath, request })
+      ).rejects.toThrow(/exact project/);
+      await fs.ensureSymlink(workspacePath, path.join(projectPath, 'outside'));
+      await expect(
+        resolveStudioWorkspaceCommandExecutionPlan({
+          workspacePath,
+          projectPath,
+          request: { ...request, cwd: 'outside' },
+        })
+      ).rejects.toThrow(/outside/);
+      await fs.remove(python);
+      await fs.outputFile(python, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+      const replaced = await resolveStudioWorkspaceCommandExecutionPlan({
+        workspacePath,
+        projectPath,
+        request,
+      });
+      expect(replaced.authorizationFingerprint).not.toBe(plan.authorizationFingerprint);
+      await expect(runStudioWorkspaceCommand(plan)).rejects.toThrow(/changed/);
+    }
+  );
   it.each(['shellcheck', 'hadolint'])(
     'classifies %s as analysis without inventing an external-effect obligation',
     (executable) => {

@@ -8,8 +8,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { normalizeExtensionWebviewMessage } from '@workspai-contracts/webviewProtocol';
 import { ModelSelect } from '@/components/ModelSelect';
+import { OllamaModels } from '@/components/OllamaModels';
 import type { ThemeMode } from '@/components/StudioRedesign/styles/themeSystem';
+import type { AIProviderDefinition } from '../../../src/core/aiProviderCatalog';
+import type { OpenRouterBrowserSignInStatus } from '../../../src/core/openRouterBrowserSignIn';
 import { vscode } from '@/vscode';
 import type { ProviderSettingsNotice } from '@/lib/useAIProviderSettingsActions';
 
@@ -19,21 +23,23 @@ export interface WorkspaiSettingsModel {
   vendor: string;
 }
 
-export interface WorkspaiAIProviderDefinition {
-  id: string;
-  label: string;
-  shortLabel: string;
-  description: string;
-  protocol: 'vscode-lm' | 'openai-compatible' | 'anthropic-messages';
-  defaultBaseUrl: string;
-  defaultModel: string;
-  modelSuggestions: readonly string[];
-  requiresApiKey: boolean;
-  apiKeyLabel: string;
-  docsUrl?: string;
-  apiKeyUrl?: string;
-  configurableBaseUrl: boolean;
-}
+export type WorkspaiAIProviderDefinition = AIProviderDefinition;
+
+const PROVIDER_GROUPS = [
+  {
+    label: 'VS Code and local',
+    matches: (provider: AIProviderDefinition) => ['vscode-lm', 'ollama'].includes(provider.id),
+  },
+  {
+    label: 'Cloud providers with a free tier',
+    matches: (provider: AIProviderDefinition) => Boolean(provider.starterModel),
+  },
+  {
+    label: 'Other providers',
+    matches: (provider: AIProviderDefinition) =>
+      !provider.starterModel && !['vscode-lm', 'ollama'].includes(provider.id),
+  },
+];
 
 interface WorkspaiSettingsPanelProps {
   availableModels: WorkspaiSettingsModel[];
@@ -42,6 +48,10 @@ interface WorkspaiSettingsPanelProps {
   aiProviderCatalog: WorkspaiAIProviderDefinition[];
   customAIBaseUrl: string;
   customAIModel: string;
+  cloudflareAccountId?: string;
+  openRouterBrowserSignIn?: OpenRouterBrowserSignInStatus;
+  onOpenRouterConnect?: () => void;
+  onOpenRouterCancel?: () => void;
   aiProviderStatus: {
     provider: string;
     ready: boolean;
@@ -62,7 +72,7 @@ interface WorkspaiSettingsPanelProps {
   modelsLoading: boolean;
   onPreferredModelChange: (modelId: string) => void;
   onProviderChange: (provider: string) => void;
-  onCustomAIConfigSave: (input: { baseUrl: string; model: string }) => void;
+  onCustomAIConfigSave: (input: { baseUrl: string; model: string; accountId?: string }) => void;
   onCustomAIAPIKeySave: (apiKey: string) => void;
   onCustomAIAPIKeyClear: () => void;
   onTestAIProvider: () => void;
@@ -78,6 +88,10 @@ export function WorkspaiSettingsPanel({
   aiProviderCatalog,
   customAIBaseUrl,
   customAIModel,
+  cloudflareAccountId = '',
+  openRouterBrowserSignIn,
+  onOpenRouterConnect,
+  onOpenRouterCancel,
   aiProviderStatus,
   aiProviderHealthCheck,
   providerHealthChecking,
@@ -103,16 +117,21 @@ export function WorkspaiSettingsPanel({
     selectedProvider?.protocol === 'vscode-lm' || (!selectedProvider && aiProvider === 'vscode-lm');
   const [customBaseUrlDraft, setCustomBaseUrlDraft] = useState(customAIBaseUrl);
   const [customModelDraft, setCustomModelDraft] = useState(customAIModel);
+  const [accountIdDraft, setAccountIdDraft] = useState(cloudflareAccountId);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const [browserUnavailable, setBrowserUnavailable] = useState<string>();
 
   const savedConfig = useRef({
     provider: aiProvider,
     baseUrl: customAIBaseUrl,
     model: customAIModel,
+    accountId: cloudflareAccountId,
   });
   const busy = Boolean(providerSettingsPending) || providerHealthChecking;
   const configDirty =
-    customBaseUrlDraft.trim() !== customAIBaseUrl || customModelDraft.trim() !== customAIModel;
+    customBaseUrlDraft.trim() !== customAIBaseUrl ||
+    customModelDraft.trim() !== customAIModel ||
+    accountIdDraft.trim() !== cloudflareAccountId;
   const unsaved = configDirty || Boolean(apiKeyDraft.trim());
 
   useEffect(() => {
@@ -128,11 +147,46 @@ export function WorkspaiSettingsPanel({
         ? customAIModel
         : draft
     );
+    setAccountIdDraft((draft) =>
+      changedProvider || draft.trim() === previous.accountId ? cloudflareAccountId : draft
+    );
     if (changedProvider) {
       setApiKeyDraft('');
     }
-    savedConfig.current = { provider: aiProvider, baseUrl: customAIBaseUrl, model: customAIModel };
-  }, [aiProvider, customAIBaseUrl, customAIModel]);
+    savedConfig.current = {
+      provider: aiProvider,
+      baseUrl: customAIBaseUrl,
+      model: customAIModel,
+      accountId: cloudflareAccountId,
+    };
+  }, [aiProvider, customAIBaseUrl, customAIModel, cloudflareAccountId]);
+
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      const message = normalizeExtensionWebviewMessage(event.data);
+      if (
+        message?.command === 'aiProviderBrowserUnavailable' &&
+        typeof message.data?.provider === 'string'
+      ) {
+        setBrowserUnavailable(message.data.provider);
+      }
+    };
+    window.addEventListener('message', receive);
+    return () => window.removeEventListener('message', receive);
+  }, []);
+
+  const openProviderLink = (destination: 'docs' | 'api-key' | 'install') => {
+    setBrowserUnavailable(undefined);
+    vscode.postMessage('openAIProviderLink', { provider: aiProvider, destination });
+  };
+
+  const saveConfig = (model: string) =>
+    onCustomAIConfigSave({
+      baseUrl: customBaseUrlDraft,
+      model,
+      ...(selectedProvider?.requiresAccountId ? { accountId: accountIdDraft } : {}),
+    });
+  const suggestedModels = aiProvider === 'ollama' ? [] : (selectedProvider?.modelSuggestions ?? []);
 
   useEffect(() => {
     if (
@@ -205,17 +259,33 @@ export function WorkspaiSettingsPanel({
             <span className="ws-field__label">Provider</span>
             <select
               value={aiProvider}
-              disabled={busy || aiProviderCatalog.length === 0}
-              onChange={(event) => onProviderChange(event.target.value)}
+              disabled={
+                (Boolean(providerSettingsPending) &&
+                  providerSettingsPending !== 'testAIProvider') ||
+                aiProviderCatalog.length === 0
+              }
+              onChange={(event) => {
+                setBrowserUnavailable(undefined);
+                onProviderChange(event.target.value);
+              }}
             >
               {aiProviderCatalog.length === 0 ? (
                 <option value={aiProvider}>Loading providers...</option>
               ) : null}
-              {aiProviderCatalog.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.label}
-                </option>
-              ))}
+              {PROVIDER_GROUPS.map(({ label, matches }) => {
+                const options = aiProviderCatalog.filter(matches);
+                return (
+                  options.length > 0 && (
+                    <optgroup key={label} label={label}>
+                      {options.map((provider) => (
+                        <option key={provider.id} value={provider.id}>
+                          {provider.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
             </select>
             <small className="ws-field__hint">
               {selectedProvider?.description ?? 'Choose how Workspai reaches your model.'}
@@ -238,12 +308,7 @@ export function WorkspaiSettingsPanel({
                 <button
                   type="button"
                   className="ws-btn ws-btn--ghost"
-                  onClick={() =>
-                    vscode.postMessage('openAIProviderLink', {
-                      provider: aiProvider,
-                      destination: 'docs',
-                    })
-                  }
+                  onClick={() => openProviderLink('docs')}
                 >
                   <ExternalLink size={12} />
                   Setup guide
@@ -253,23 +318,87 @@ export function WorkspaiSettingsPanel({
                 <button
                   type="button"
                   className="ws-btn ws-btn--ghost"
-                  onClick={() =>
-                    vscode.postMessage('openAIProviderLink', {
-                      provider: aiProvider,
-                      destination: 'api-key',
-                    })
-                  }
+                  onClick={() => openProviderLink('api-key')}
                 >
                   <KeyRound size={12} />
-                  Get API key
+                  {selectedProvider.requiresAccountId
+                    ? 'Open Workers AI'
+                    : aiProvider === 'openrouter'
+                      ? 'Get API key manually'
+                      : 'Sign in / Get API key'}
+                </button>
+              ) : null}
+              {selectedProvider?.installUrl ? (
+                <button
+                  type="button"
+                  className="ws-btn ws-btn--ghost"
+                  onClick={() => openProviderLink('install')}
+                >
+                  <ExternalLink size={12} />
+                  Install Ollama
                 </button>
               ) : null}
             </div>
           </div>
 
+          {aiProvider === 'openrouter' && onOpenRouterConnect ? (
+            <div className="ws-settings-row">
+              {openRouterBrowserSignIn?.status === 'pending' ? (
+                <>
+                  <span className="ws-settings-meta" role="status">
+                    Finish signing in in your browser to return to Workspai.
+                  </span>
+                  <button
+                    type="button"
+                    className="ws-btn ws-btn--ghost"
+                    disabled={busy}
+                    onClick={onOpenRouterCancel}
+                  >
+                    Cancel sign-in
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="ws-btn"
+                    disabled={busy}
+                    onClick={onOpenRouterConnect}
+                  >
+                    <ExternalLink size={13} />
+                    {aiProviderStatus?.hasApiKey
+                      ? 'Reconnect with OpenRouter'
+                      : 'Connect with OpenRouter'}
+                  </button>
+                  {openRouterBrowserSignIn?.status === 'connected' ? (
+                    <span className="ws-settings-meta" role="status">
+                      Connected with your OpenRouter account.
+                    </span>
+                  ) : openRouterBrowserSignIn?.message ? (
+                    <span
+                      className="ws-settings-meta"
+                      role={openRouterBrowserSignIn.status === 'failed' ? 'alert' : 'status'}
+                    >
+                      {openRouterBrowserSignIn.message}
+                    </span>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
+
           {aiProviderStatus?.reason ? (
             <p className="ws-field__hint" role="status">
               {aiProviderStatus.reason}
+            </p>
+          ) : null}
+          {selectedProvider?.setupHint ? (
+            <p className="ws-field__hint">{selectedProvider.setupHint}</p>
+          ) : null}
+          {browserUnavailable === aiProvider ? (
+            <p className="ws-field__hint" role="alert">
+              VS Code couldn’t open the browser. Try the setup link again after checking your
+              browser settings.
             </p>
           ) : null}
           {providerSettingsPending ? (
@@ -277,7 +406,7 @@ export function WorkspaiSettingsPanel({
               {providerHealthChecking ? 'Testing provider...' : 'Saving provider settings...'}
             </p>
           ) : null}
-          {providerSettingsNotice && providerSettingsNotice.provider === aiProvider ? (
+          {providerSettingsNotice?.message && providerSettingsNotice.provider === aiProvider ? (
             <p className="ws-field__hint" role={providerSettingsNotice.ok ? 'status' : 'alert'}>
               {providerSettingsNotice.message}
             </p>
@@ -322,7 +451,7 @@ export function WorkspaiSettingsPanel({
                 </button>
                 <span className="ws-settings-meta">
                   {availableModels.length === 0
-                    ? 'No language models detected — install GitHub Copilot or another LM extension.'
+                    ? 'No VS Code models detected. Choose Ollama or a cloud provider above to continue.'
                     : `${availableModels.length} entitled model(s) in this VS Code session`}
                 </span>
               </div>
@@ -343,23 +472,39 @@ export function WorkspaiSettingsPanel({
               </div>
             </div>
 
-            <label className="ws-field">
-              <span className="ws-field__label">Base URL</span>
-              <input
-                value={customBaseUrlDraft}
-                disabled={busy}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => setCustomBaseUrlDraft(event.target.value)}
-                placeholder={selectedProvider?.defaultBaseUrl || 'https://api.example.com/v1'}
-                readOnly={!selectedProvider?.configurableBaseUrl}
-              />
-              <small className="ws-field__hint">
-                {selectedProvider?.configurableBaseUrl
-                  ? 'Use HTTPS for hosted providers; HTTP is accepted only for localhost.'
-                  : 'Official provider endpoint. Choose Custom API to enter another endpoint.'}
-              </small>
-            </label>
+            {selectedProvider?.requiresAccountId ? (
+              <label className="ws-field">
+                <span className="ws-field__label">Cloudflare Account ID</span>
+                <input
+                  value={accountIdDraft}
+                  onChange={(event) => setAccountIdDraft(event.target.value)}
+                  disabled={busy}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <small className="ws-field__hint">
+                  Copy your Account ID from Use REST API in the Workers AI dashboard.
+                </small>
+              </label>
+            ) : (
+              <label className="ws-field">
+                <span className="ws-field__label">Base URL</span>
+                <input
+                  value={customBaseUrlDraft}
+                  disabled={busy}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setCustomBaseUrlDraft(event.target.value)}
+                  placeholder={selectedProvider?.defaultBaseUrl || 'https://api.example.com/v1'}
+                  readOnly={!selectedProvider?.configurableBaseUrl}
+                />
+                <small className="ws-field__hint">
+                  {selectedProvider?.configurableBaseUrl
+                    ? 'Use HTTPS for hosted providers; HTTP is accepted only for localhost.'
+                    : 'Official provider endpoint. Choose Custom API to enter another endpoint.'}
+                </small>
+              </label>
+            )}
 
             <label className="ws-field">
               <span className="ws-field__label">Model</span>
@@ -370,32 +515,64 @@ export function WorkspaiSettingsPanel({
                 spellCheck={false}
                 onChange={(event) => setCustomModelDraft(event.target.value)}
                 placeholder={selectedProvider?.defaultModel || 'provider-model-id'}
-                list={`workspai-provider-models-${aiProvider}`}
               />
-              {selectedProvider?.modelSuggestions.length ? (
-                <datalist id={`workspai-provider-models-${aiProvider}`}>
-                  {selectedProvider.modelSuggestions.map((model) => (
-                    <option key={model} value={model} />
-                  ))}
-                </datalist>
-              ) : null}
               <small className="ws-field__hint">
                 Enter the exact model ID exposed by {selectedProvider?.shortLabel ?? 'the provider'}
                 .
               </small>
             </label>
 
+            {suggestedModels.length ? (
+              <label className="ws-field">
+                <span className="ws-field__label">Suggested models</span>
+                <select
+                  value={suggestedModels.includes(customModelDraft) ? customModelDraft : ''}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const model = event.target.value;
+                    setCustomModelDraft(model);
+                    if (!configDirty && (!selectedProvider?.requiresAccountId || customAIBaseUrl)) {
+                      saveConfig(model);
+                    }
+                  }}
+                >
+                  <option value="" disabled>
+                    Choose a suggested model
+                  </option>
+                  {suggestedModels.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                      {model === selectedProvider?.starterModel ? ' — Free-tier preset' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+
+            {aiProvider === 'ollama' ? (
+              <OllamaModels
+                baseUrl={customAIBaseUrl}
+                selectedModel={customAIModel}
+                blockedReason={
+                  busy
+                    ? 'Wait for the current provider operation to finish.'
+                    : customBaseUrlDraft.trim() !== customAIBaseUrl
+                      ? 'Save the Ollama base URL before managing models.'
+                      : undefined
+                }
+                onSelect={(model) => {
+                  setCustomModelDraft(model);
+                  saveConfig(model);
+                }}
+              />
+            ) : null}
+
             <div className="ws-settings-row">
               <button
                 type="button"
                 className="ws-btn"
                 disabled={busy || !configDirty}
-                onClick={() =>
-                  onCustomAIConfigSave({
-                    baseUrl: customBaseUrlDraft,
-                    model: customModelDraft,
-                  })
-                }
+                onClick={() => saveConfig(customModelDraft)}
               >
                 Save provider config
               </button>

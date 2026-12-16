@@ -20,6 +20,17 @@ import { StudioAttachmentStore } from '../../core/studioAttachmentStore.js';
 import { StudioEditorTools } from '../../core/studioEditorTools.js';
 import { StudioBrowserTools } from '../../core/studioBrowserTools.js';
 import { registerStudioResearchCapability } from '../../core/studioResearchCapabilities.js';
+import {
+  applySelectedAssistantProfile,
+  ASSISTANT_PROFILE_SELECTION,
+} from '../../core/assistantSkills.js';
+import {
+  assistantTestTools,
+  readAssistantTest,
+  type AssistantTestFailure,
+} from '../../core/assistantTestFailure.js';
+import { resolveOpenedAssistantWorktree } from '../../core/assistantGitWorktrees.js';
+import { assistantObject, assistantRelativePath } from '../../core/assistantFeatureStorage.js';
 import type { StudioAgentToolRegistry } from '../../core/studioAgentToolRegistry.js';
 import { parseAttachedImages } from '../../core/aiImageContent.js';
 /**
@@ -71,7 +82,9 @@ import { WorkspaceUsageTracker } from '../../utils/workspaceUsageTracker';
 import {
   askConfiguredAIProvider,
   askConfiguredAIProviderForToolAction,
+  getAIProviderStatus,
 } from '../../core/aiProviderService';
+import { aiProviderTerminalReason } from '../../core/aiProviderConfiguration.js';
 import {
   listAvailableModels,
   parseCreationIntent,
@@ -92,7 +105,11 @@ import {
 } from '../../core/workspaceCreationService';
 import { WorkspaiCLI } from '../../core/rapidkitCLI';
 import { WorkspaceManager } from '../../core/workspaceManager';
-import { readWorkspaiSettings, setWorkspaiPreferredModel } from '../../core/workspaiSettingsBridge';
+import {
+  readWorkspaiSettings,
+  setWorkspaiPreferredModel,
+  type WorkspaiSettingsSnapshot,
+} from '../../core/workspaiSettingsBridge';
 import { resolvePreferredAIModalContext } from '../../core/aiContextResolver';
 import { resolveRapidkitExecutionPlan } from '../../core/incidentInlineCommandRunner';
 import {
@@ -1032,6 +1049,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
   >();
   private readonly _createPlanApprovals = new CreatePlanApprovalStore<AICreationPlan>();
   private readonly _activeCreatePlanningTokens = new Map<string, vscode.CancellationTokenSource>();
+  private _modelListRequest = 0;
 
   private _interactiveTerminals?: StudioInteractiveTerminalManager;
   private _editorTools?: StudioEditorTools;
@@ -1066,10 +1084,42 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage((rawMessage) => {
       void dispatchActionsWebviewMessage(this._actionsWebviewMessageDispatchHost(), rawMessage);
     });
+    const refreshVisibleModels = () => {
+      if (this._view === webviewView && webviewView.visible && this._viewReady) {
+        void this._sendInlineModels();
+      }
+    };
+    const settingsSubscription = vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        [
+          'aiProvider',
+          'aiProviderProfiles',
+          'customAIBaseUrl',
+          'customAIModel',
+          'preferredModel',
+        ].some((key) => event.affectsConfiguration(`workspai.${key}`))
+      ) {
+        refreshVisibleModels();
+      }
+    });
+    const secretsSubscription = this._context?.secrets.onDidChange(({ key }) => {
+      if (key === 'workspai.customAI.apiKey' || key.startsWith('workspai.aiProvider.apiKey.')) {
+        refreshVisibleModels();
+      }
+    });
+    const modelSubscription = vscode.lm.onDidChangeChatModels(() => {
+      if (readWorkspaiSettings().aiProvider === 'vscode-lm') {
+        refreshVisibleModels();
+      }
+    });
     webviewView.onDidDispose(() => {
+      settingsSubscription.dispose();
+      secretsSubscription?.dispose();
+      modelSubscription.dispose();
       if (this._view === webviewView) {
         this._view = undefined;
         this._viewReady = false;
+        this._modelListRequest++;
       }
       this._cancelPendingStudioToolApprovals();
     });
@@ -1724,28 +1774,40 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
   }
 
   private async _sendInlineModels(): Promise<void> {
+    const request = ++this._modelListRequest;
+    const settings = readWorkspaiSettings();
+    const external = settings.aiProvider !== 'vscode-lm';
     try {
-      const settings = readWorkspaiSettings();
-      const models =
-        settings.aiProvider !== 'vscode-lm'
-          ? [
-              {
-                id: settings.customAIModel || settings.aiProvider,
-                name: settings.customAIModel || settings.aiProvider,
-                vendor: settings.aiProvider,
-              },
-            ]
-          : await listAvailableModels();
+      const status =
+        external && this._context ? await getAIProviderStatus(this._context, settings) : undefined;
+      const models = external
+        ? [
+            {
+              id: settings.customAIModel || settings.aiProvider,
+              name: settings.customAIModel || settings.aiProvider,
+              vendor: status?.label ?? settings.aiProvider,
+            },
+          ]
+        : await listAvailableModels();
+      if (request !== this._modelListRequest) {
+        return;
+      }
       this._postInlineCreate('sidebarAiModelsList', {
         models,
         preferredModel: settings.preferredModel,
+        external,
+        error: status?.reason,
       });
     } catch (error: unknown) {
+      if (request !== this._modelListRequest) {
+        return;
+      }
       console.error('[Workspai] Failed to load language models for the sidebar:', error);
       this._postInlineCreate('sidebarAiModelsList', {
         models: [],
-        preferredModel: 'auto',
-        error: error instanceof Error ? error.message : String(error),
+        preferredModel: settings.preferredModel,
+        external,
+        error: 'Open AI & Models to check the provider.',
       });
     }
   }
@@ -1758,10 +1820,20 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         return null;
       }
     };
-    const workspace = await this._readSelectedWorkspaceScope();
-    const project = await readCommand<{ name?: string; path?: string; type?: string }>(
-      'workspai.getSelectedProject'
-    );
+    const worktree = await this._openedAssistantWorktree().catch(() => undefined);
+    const workspace = worktree
+      ? {
+          name: path.basename(worktree),
+          path: worktree,
+          profile: undefined,
+          workspace_profile: undefined,
+        }
+      : await this._readSelectedWorkspaceScope();
+    const project = worktree
+      ? null
+      : await readCommand<{ name?: string; path?: string; type?: string }>(
+          'workspai.getSelectedProject'
+        );
     const workspaceProfile =
       (typeof workspace?.profile === 'string' && workspace.profile.trim()) ||
       (typeof workspace?.workspace_profile === 'string' && workspace.workspace_profile.trim()) ||
@@ -1782,6 +1854,10 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
           }
         : null,
     });
+  }
+
+  private async _openedAssistantWorktree(): Promise<string | undefined> {
+    return resolveOpenedAssistantWorktree(this._context, vscode.workspace.workspaceFolders);
   }
 
   private async _readSelectedWorkspaceScope(): Promise<{
@@ -2014,6 +2090,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
       sessionId,
     });
     try {
+      const providerSettings = readWorkspaiSettings();
       const scope = resolveExplicitWorkspaceScope(payloadRecord.scope);
       const selectedWorkspace = scope.workspacePath
         ? { path: scope.workspacePath, name: scope.workspaceName }
@@ -2023,6 +2100,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         // The UI can request a plan before its initial scope message arrives.
         void this._sendInlineScope();
       }
+      let providerIssue: ReturnType<typeof aiProviderTerminalReason>;
       const route = await routeCreateIntent({
         request: prompt,
         selectedTarget,
@@ -2044,8 +2122,14 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
             ],
             planningTokenSource.token,
             requestedModelId,
-            [{ path: selectedWorkspacePath, token: '$WORKSPACE' }]
-          );
+            [{ path: selectedWorkspacePath, token: '$WORKSPACE' }],
+            undefined,
+            undefined,
+            providerSettings
+          ).catch((error: unknown) => {
+            providerIssue = aiProviderTerminalReason(error);
+            throw error;
+          });
           return response.type === 'tool'
             ? { type: 'tool', toolName: response.toolName, input: response.input }
             : { type: 'text', text: response.text };
@@ -2065,6 +2149,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
           intent: route.intent,
           confidence: route.confidence,
           action: route.recommendedAction,
+          ...(route.intent === 'clarification' && providerIssue ? { providerIssue } : {}),
           request: route.normalizedRequest,
           sessionId,
         });
@@ -2099,7 +2184,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         messages: import('../../core/aiService.js').AIMessage[],
         token?: vscode.CancellationToken
       ) => {
-        if (requestedModelId && readWorkspaiSettings().aiProvider === 'vscode-lm') {
+        if (requestedModelId && providerSettings.aiProvider === 'vscode-lm') {
           let text = '';
           const response = await streamAIResponse(
             messages,
@@ -2117,11 +2202,14 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         const response = await askConfiguredAIProvider(
           this._context!,
           messages,
-          token ?? planningTokenSource.token
+          token ?? planningTokenSource.token,
+          undefined,
+          undefined,
+          providerSettings
         );
         return {
           text: response.text,
-          modelId: response.provider,
+          modelId: providerSettings.customAIModel || response.provider,
         };
       };
       const capabilityPlanning = await runCreateCapabilityPlanning({
@@ -2145,7 +2233,10 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
             })),
             planningTokenSource.token,
             requestedModelId,
-            [{ path: workspacePath, token: '$WORKSPACE' }]
+            [{ path: workspacePath, token: '$WORKSPACE' }],
+            undefined,
+            undefined,
+            providerSettings
           );
           return response;
         },
@@ -2248,6 +2339,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
       } else {
         this._postInlineCreate('sidebarAiCreateError', {
           error: message,
+          failureCode: aiProviderTerminalReason(error),
           unsupportedStack:
             error instanceof UnsupportedCreationStackError ? error.stackLabel : undefined,
           createCapability:
@@ -2834,6 +2926,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
       'operate',
       'console',
       'catalog',
+      'settings',
     ] as const;
     const section = allowedSections.includes(requestedSection as (typeof allowedSections)[number])
       ? (requestedSection as (typeof allowedSections)[number])
@@ -2883,9 +2976,12 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
     }
 
     try {
-      const aiContext = await enrichAIModalContextWithProjectMarker(
-        await resolveSidebarChatContext(payloadRecord)
-      );
+      const worktree = await this._openedAssistantWorktree();
+      const aiContext: AIModalContext = worktree
+        ? { type: 'workspace', name: path.basename(worktree), workspaceRootPath: worktree }
+        : await enrichAIModalContextWithProjectMarker(
+            await resolveSidebarChatContext(payloadRecord)
+          );
       this._postInlineCreate('sidebarImpactScope', {
         sessionId,
         scopeMode: payloadRecord.scopeMode,
@@ -3095,6 +3191,50 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
       this._inlineStudioCancellationTokens.set(sessionId, new vscode.CancellationTokenSource());
     }
     try {
+      const providerSettings = readWorkspaiSettings();
+      const editorIssue = assistantObject(payloadRecord.editorIssue);
+      const worktree = await this._openedAssistantWorktree();
+      const testFailure =
+        editorIssue.source === 'testing'
+          ? await readAssistantTest(
+              (this._context.storageUri ?? this._context.globalStorageUri).fsPath,
+              editorIssue.diagnosticSignature
+            )
+          : undefined;
+      if (editorIssue.source === 'testing' && !testFailure) {
+        throw new Error(
+          'The saved test attachment is unavailable. Reopen the test failure from Test Explorer.'
+        );
+      }
+      if (testFailure) {
+        const open = await Promise.all(
+          (vscode.workspace.workspaceFolders ?? [])
+            .filter((folder) => folder.uri.scheme === 'file')
+            .map((folder) => fs.realpath(folder.uri.fsPath).catch(() => undefined))
+        );
+        if (
+          !vscode.workspace.isTrusted ||
+          !open.includes(testFailure.openedFolder ?? testFailure.workspace) ||
+          (await fs.realpath(testFailure.workspace).catch(() => undefined)) !==
+            testFailure.workspace ||
+          handoff ||
+          payloadRecord.planHandoff
+        ) {
+          throw new Error(
+            'Open the trusted workspace for the attached Test Explorer item and retry.'
+          );
+        }
+      }
+      const fixedSourceRoot = testFailure?.workspace ?? worktree;
+      if (
+        fixedSourceRoot &&
+        handoff &&
+        (!handoff.workspacePath ||
+          assistantRelativePath(fixedSourceRoot, await fs.realpath(handoff.workspacePath)) ===
+            undefined)
+      ) {
+        throw new Error('This handoff belongs to a different workspace.');
+      }
       let planOrigin: Awaited<ReturnType<VSCodeStudioAgentSessionStore['load']>>;
       if (payloadRecord.planHandoff !== undefined) {
         const origin = payloadRecord.planHandoff as { sessionId?: unknown; requestId?: unknown };
@@ -3113,6 +3253,18 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
           throw new Error(
             'This plan is no longer current. Complete a new plan before running Agent.'
           );
+        }
+        if (fixedSourceRoot) {
+          const roots = [
+            planOrigin.workspacePath,
+            planOrigin.projectPath,
+            planOrigin.executionTarget?.workspacePath,
+          ].filter((root): root is string => Boolean(root));
+          for (const root of roots) {
+            if (assistantRelativePath(fixedSourceRoot, await fs.realpath(root)) === undefined) {
+              throw new Error('This plan belongs to a different workspace.');
+            }
+          }
         }
         if (planOrigin.executionTarget) {
           await validateStudioExecutionTarget(planOrigin.executionTarget);
@@ -3200,12 +3352,13 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         task,
         selectedMode: assistantMode,
         hasProjectScope: Boolean(
-          planOrigin
+          testFailure ||
+          (planOrigin
             ? planOrigin.projectPath ||
-                (planOrigin.executionTarget &&
-                  'kind' in planOrigin.executionTarget &&
-                  planOrigin.executionTarget.kind === 'project')
-            : resolveImpactScopeContext(payloadRecord.scope)?.projectRootPath
+              (planOrigin.executionTarget &&
+                'kind' in planOrigin.executionTarget &&
+                planOrigin.executionTarget.kind === 'project')
+            : resolveImpactScopeContext(payloadRecord.scope)?.projectRootPath)
         ),
         history,
         complete: async ({ prompt, toolName, toolSchema }) => {
@@ -3221,7 +3374,11 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
               },
             ],
             sessionId ? this._inlineStudioCancellationTokens.get(sessionId)?.token : undefined,
-            requestedModelId
+            requestedModelId,
+            [],
+            undefined,
+            undefined,
+            providerSettings
           );
           return response.type === 'tool'
             ? { type: 'tool', toolName: response.toolName, input: response.input }
@@ -3251,7 +3408,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
             answer,
           }),
         execute: async (intentRoute, executionPolicy) => {
-          if (!planOrigin && intentRoute.intent === 'research') {
+          if (!testFailure && !planOrigin && intentRoute.intent === 'research') {
             await this._runExternalResearchSession({
               task: intentRoute.normalizedRequest,
               sessionId,
@@ -3259,19 +3416,33 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
               assistantMode,
               executionPolicy,
               history,
+              providerSettings,
             });
             return;
           }
-          const aiContext: AIModalContext = planOrigin
+          const aiContext: AIModalContext = testFailure?.openedFolder
             ? {
-                type: planOrigin.projectPath ? 'project' : 'workspace',
-                name: path.basename(planOrigin.projectPath ?? planOrigin.workspacePath),
-                workspaceRootPath: planOrigin.workspacePath,
-                projectRootPath: planOrigin.projectPath,
+                type: 'project',
+                name: path.basename(testFailure.workspace),
+                workspaceRootPath: testFailure.openedFolder,
+                projectRootPath: testFailure.workspace,
               }
-            : await enrichAIModalContextWithProjectMarker(
-                await resolveSidebarChatContext(payloadRecord)
-              );
+            : fixedSourceRoot
+              ? {
+                  type: 'workspace',
+                  name: path.basename(fixedSourceRoot),
+                  workspaceRootPath: fixedSourceRoot,
+                }
+              : planOrigin
+                ? {
+                    type: planOrigin.projectPath ? 'project' : 'workspace',
+                    name: path.basename(planOrigin.projectPath ?? planOrigin.workspacePath),
+                    workspaceRootPath: planOrigin.workspacePath,
+                    projectRootPath: planOrigin.projectPath,
+                  }
+                : await enrichAIModalContextWithProjectMarker(
+                    await resolveSidebarChatContext(payloadRecord)
+                  );
           if (sessionId && this._cancelledInlineStudioSessionIds.has(sessionId)) {
             return;
           }
@@ -3327,6 +3498,9 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
               requestedModelId,
               assistantMode,
               history,
+              providerSettings,
+              testFailure,
+              fixedSourceRoot,
               intentRoute,
               executionPolicy,
               workspacePath: autonomousWorkspacePath,
@@ -3367,7 +3541,11 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         return;
       }
       const message = error instanceof Error ? error.message : String(error);
-      this._postInlineCreate('sidebarStudioError', { sessionId, error: message });
+      this._postInlineCreate('sidebarStudioError', {
+        sessionId,
+        error: message,
+        terminalReason: aiProviderTerminalReason(error),
+      });
     } finally {
       if (sessionId) {
         if (this._cancelledInlineStudioSessionIds.has(sessionId)) {
@@ -3555,7 +3733,8 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
     host: StudioAgentWorkspaiToolHost,
     readOnly: boolean,
     token?: vscode.CancellationToken,
-    modelId?: string
+    modelId?: string,
+    providerSettings?: WorkspaiSettingsSnapshot
   ): void {
     if (!this._context) {
       return;
@@ -3566,7 +3745,14 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
     this._interactiveTerminals = ide.terminals;
     ide.register(registry, readOnly);
     registry.register(studioSessionHistoryTool(this._context));
-    registerStudioResearchCapability({ context: this._context, registry, host, token, modelId });
+    registerStudioResearchCapability({
+      context: this._context,
+      registry,
+      host,
+      token,
+      modelId,
+      providerSettings,
+    });
   }
 
   private async _inspectAssistantCliCommands(input: {
@@ -3655,6 +3841,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
     assistantMode: WorkspaiAssistantMode;
     executionPolicy: import('../../core/assistantExecutionPolicy.js').AssistantExecutionPolicy;
     history: AIConversationHistoryEntry[];
+    providerSettings?: WorkspaiSettingsSnapshot;
   }): Promise<void> {
     if (!this._context) {
       throw new Error('Assistant context is unavailable.');
@@ -3681,6 +3868,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         : undefined,
       modelId: input.requestedModelId,
       history: input.history,
+      providerSettings: input.providerSettings,
       reviewAnswerDelivery: true,
     });
     const session = new StudioAgentSession(
@@ -3741,6 +3929,9 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
     handoff?: StudioBlockerHandoff;
     history?: AIConversationHistoryEntry[];
     cancellationToken?: vscode.CancellationToken;
+    providerSettings?: WorkspaiSettingsSnapshot;
+    testFailure?: AssistantTestFailure;
+    fixedSourceRoot?: string;
   }): Promise<void> {
     if (!this._context) {
       throw new Error('Workspai Assistant requires extension context.');
@@ -3757,6 +3948,7 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         : undefined;
     const persisted =
       input.intentRoute.continuesPreviousTask === true &&
+      !(input.fixedSourceRoot && persistedCandidate?.executionTarget) &&
       !(
         input.executionPolicy.workspaceIntent === 'use-current' &&
         persistedCandidate?.executionTarget
@@ -3777,17 +3969,18 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
         : undefined;
     const { intentRoute, executionPolicy } = input;
     const mode = resolveWorkspaiAssistantModeContract(executionPolicy.toolMode);
-    const ownedTarget =
-      input.planExecutionTarget ??
-      (!input.handoff &&
-      input.assistantMode !== 'goal' &&
-      executionPolicy.workspaceIntent !== 'use-current' &&
-      (executionPolicy.workspaceIntent !== 'create-new' ||
-        intentRoute.continuesPreviousTask === true) &&
-      persistedCandidate?.executionAuthority === 'workspace' &&
-      studioAgentSessionScopeMatches(persistedCandidate, input)
-        ? persistedCandidate.executionTarget
-        : undefined);
+    const ownedTarget = input.fixedSourceRoot
+      ? undefined
+      : (input.planExecutionTarget ??
+        (!input.handoff &&
+        input.assistantMode !== 'goal' &&
+        executionPolicy.workspaceIntent !== 'use-current' &&
+        (executionPolicy.workspaceIntent !== 'create-new' ||
+          intentRoute.continuesPreviousTask === true) &&
+        persistedCandidate?.executionAuthority === 'workspace' &&
+        studioAgentSessionScopeMatches(persistedCandidate, input)
+          ? persistedCandidate.executionTarget
+          : undefined));
     let ownedTargetUnavailable = '';
     if (ownedTarget) {
       try {
@@ -3912,6 +4105,14 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
     const effectiveProjectPath = ownedTarget
       ? undefined
       : (input.projectPath ?? verifiedGoalProject?.path);
+    if (
+      input.fixedSourceRoot &&
+      effectiveProjectPath &&
+      assistantRelativePath(input.fixedSourceRoot, await fs.realpath(effectiveProjectPath)) ===
+        undefined
+    ) {
+      throw new Error('The saved project is outside this Assistant session’s checkout.');
+    }
     const effectiveProjectName = ownedTarget
       ? undefined
       : (input.projectName ?? verifiedGoalProject?.name);
@@ -5144,7 +5345,8 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
       host,
       !mode.canMutateWorkspace,
       input.cancellationToken,
-      input.requestedModelId
+      input.requestedModelId,
+      input.providerSettings
     );
     if (nativeAgent) {
       let activeNativeRoot = contextWorkspacePath;
@@ -5233,6 +5435,9 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
     }
     const options = {
       id: executionSessionId,
+      ...(input.testFailure && mode.canMutateWorkspace
+        ? { requiredSelectedTestId: input.testFailure.id }
+        : {}),
       ...(independentSource ? { executionAuthority: 'workspace' as const } : {}),
       workspacePath: input.workspacePath,
       ...(ownedTarget
@@ -5262,9 +5467,53 @@ export class ActionsWebviewProvider implements vscode.WebviewViewProvider {
       ...(goalAttemptsUsed !== undefined ? { goalAttemptsUsed } : {}),
       ...(persisted ? { restoredSession: persisted } : {}),
     };
+    if (input.testFailure) {
+      assistantTestTools(input.testFailure)
+        .filter((tool) => mode.canMutateWorkspace || tool.name !== 'rerun-selected-test')
+        .forEach((tool) => registry.register(tool));
+    }
+    const profile =
+      input.handoff || input.assistantMode === 'goal'
+        ? ''
+        : await applySelectedAssistantProfile({
+            selection: this._context.workspaceState?.get?.(ASSISTANT_PROFILE_SELECTION),
+            workspace: contextWorkspacePath,
+            project: effectiveProjectPath,
+            registry,
+          });
+    if (input.fixedSourceRoot) {
+      const scoped = registry
+        .list()
+        .filter(
+          (tool) =>
+            !tool.selectsExecutionTarget &&
+            !/^(?:delegate-|parallel-|invoke-host-tool$|start-terminal$|send-terminal-input$|editor-task$|editor-notebook$)/.test(
+              tool.name
+            )
+        );
+      registry.retain(new Set(scoped.map((tool) => tool.name)));
+    }
+    if (
+      input.testFailure?.engine &&
+      options.requiredSelectedTestId &&
+      !registry.get('rerun-selected-test')
+    ) {
+      throw new Error(
+        'The active Assistant profile excludes the required selected-test runner. Select a profile that permits it.'
+      );
+    }
     const model = createConfiguredStudioAgentModel({
       context: this._context!,
-      objective: assistantObjective,
+      objective: [
+        assistantObjective,
+        profile,
+        input.testFailure
+          ? 'This session has an attached Test Explorer item. Start with inspect-selected-test. After the last edit, use rerun-selected-test when available. A suite exit or a requested Test Explorer run alone does not prove that the selected test passed.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      providerSettings: input.providerSettings,
       token: input.cancellationToken,
       modelId: input.requestedModelId,
       pathIdentities: [

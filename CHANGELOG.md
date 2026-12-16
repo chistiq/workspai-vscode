@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-16
+
+### Added
+
+- Download and manage Ollama models from AI & Models, with exact catalog tags,
+  download progress, and a synthetic Assistant tool-call check.
+- Open a test failure in Assistant directly from Test Explorer. Supported
+  Node and Vitest runners can verify the exact selected test after the fix.
+- Select scoped Assistant profiles and discover repository skills when needed.
+- Open parallel Assistant work in independent Git worktrees and schedule
+  strict Workspace Intelligence verification with local run history.
+- Connect OpenRouter through browser sign-in, detect local Ollama models,
+  and configure Groq, Gemini, and Cloudflare Workers AI from AI & Models.
+- Prepare a bounded CLI task route in Assistant Agent and Plan after the exact
+  project is selected. Use its source locators, scoped Graph evidence, and
+  manifest-backed verification guidance.
+- Refresh stale Graph evidence in Agent with one-time approval for generated
+  metadata in the selected project's registered workspace.
+- Preserve explicit check selectors when planning verification for a source
+  file. Run the registered workspace's Python interpreter from the project
+  directory with one-time approval when a shared environment is needed.
+- Choose which VS Code and MCP tools Assistant can discover and invoke from
+  **Manage Assistant Host Tools** in the Workspai view menu.
+
+### Changed
+
+- Pin the official Workspai CLI 0.84.0 runtime and dependency closure. Ship
+  its published contracts and Assistant reference material.
+- Read AI provider settings from User Settings on the extension host.
+  Workspace settings cannot redirect model requests that use a saved key.
+
+### Fixed
+
+- Explain blocked downloads in the Local Models panel and let users retry the
+  Ollama connection from the catalog. Protect the active model from removal
+  when the saved model name uses an equivalent Ollama tag or namespace.
+- Bound automatic task routing through CLI compatibility checks and skip
+  late execution after cancellation.
+- Serialize scheduled verification per workspace and preserve the last
+  scheduled slot when recent manual runs rotate out earlier history.
+- Validate the selected Vitest declaration as well as the test title and file.
+- Update the ZIP and Windows process dependencies. Export workspace archives
+  atomically from the filtered manifest, including when saving inside the workspace.
+
 ## [0.51.2] - 2026-11-24
 
 ### Changed

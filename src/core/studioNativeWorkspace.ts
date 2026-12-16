@@ -1,7 +1,7 @@
 import { summarizeStudioTextChange } from './studioTextChangeSummary.js';
 import { configureStudioScaffoldStorage } from './studioScaffoldChanges.js';
 import { requireStudioWorkspaceDirectory } from './studioWorkspaceAvailability.js';
-import { resolveStudioWorkspaceCommandPlan } from './studioWorkspaceCommand.js';
+import { resolveStudioWorkspaceCommandExecutionPlan } from './studioWorkspaceCommand.js';
 import { createTwoFilesPatch } from 'diff';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -1172,7 +1172,9 @@ export function createStudioNativeWorkspaceCapabilities(input: {
   const preflightWorkspaceCommand: NonNullable<
     StudioAgentWorkspaiToolHost['preflightWorkspaceCommand']
   > = async (request) => {
-    await requireStudioWorkspaceDirectory(resolveStudioWorkspaceCommandPlan(request).cwd);
+    await requireStudioWorkspaceDirectory(
+      (await resolveStudioWorkspaceCommandExecutionPlan(request)).cwd
+    );
     for (const id of ownTransactions) {
       const receipt = await transactionInRoot(request.workspacePath, id);
       if (!receipt) {

@@ -171,6 +171,52 @@ describe('workspaiSettingsBridge', () => {
     expect(mockUpdate).toHaveBeenCalledWith('aiProvider', 'kimi', 1);
   });
 
+  it('uses the starter model only for a new profile and retains an existing model', async () => {
+    await setWorkspaiAIProvider('openrouter', { preferStarterModel: true });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      'aiProviderProfiles',
+      {
+        openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'openrouter/free' },
+      },
+      1
+    );
+    mockUpdate.mockClear();
+    mockGet.mockImplementation((key, fallback) =>
+      key === 'aiProviderProfiles'
+        ? { openrouter: { model: '~anthropic/claude-sonnet-latest' } }
+        : fallback
+    );
+    await setWorkspaiAIProvider('openrouter', { preferStarterModel: true });
+    expect(mockUpdate).toHaveBeenCalledExactlyOnceWith('aiProvider', 'openrouter', 1);
+  });
+
+  it('derives the official Workers AI endpoint exclusively from a valid account ID', async () => {
+    const accountId = 'a'.repeat(32);
+    mockGet.mockImplementation((key, fallback) =>
+      key === 'aiProvider'
+        ? 'cloudflare'
+        : key === 'aiProviderProfiles'
+          ? { cloudflare: { accountId, baseUrl: 'https://unrelated.example/v1' } }
+          : fallback
+    );
+    expect(readWorkspaiSettings()).toMatchObject({
+      cloudflareAccountId: accountId,
+      customAIBaseUrl: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`,
+    });
+    await expect(
+      setWorkspaiCustomAIConfig({ accountId: '../other', model: 'test-model' })
+    ).rejects.toThrow('Cloudflare Account ID');
+    expect(mockUpdate).not.toHaveBeenCalled();
+    await setWorkspaiCustomAIConfig({ accountId, model: '@cf/openai/gpt-oss-20b' });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      'aiProviderProfiles',
+      {
+        cloudflare: { accountId, model: '@cf/openai/gpt-oss-20b' },
+      },
+      1
+    );
+  });
+
   it('opens filtered Workspai extension settings', async () => {
     await openWorkspaiExtensionSettings();
 
@@ -229,11 +275,36 @@ describe('workspaiSettingsBridge', () => {
     );
   });
 
-  it('updates the effective workspace setting instead of an overridden global value', async () => {
-    mockInspect.mockImplementation((key) =>
-      key === 'aiProvider' ? { workspaceValue: 'vscode-lm' } : undefined
+  it('pairs saved keys with user-owned provider settings regardless of repository overrides', async () => {
+    mockInspect.mockImplementation(
+      (key) =>
+        ({
+          aiProvider: { workspaceValue: 'ollama', globalValue: 'openai-compatible' },
+          preferredModel: { workspaceValue: 'other-model', globalValue: 'user-model' },
+          aiProviderProfiles: {
+            workspaceValue: { 'openai-compatible': { baseUrl: 'https://other.example.test' } },
+            globalValue: {
+              'openai-compatible': { baseUrl: 'https://user.example.test/v1', model: 'api-model' },
+            },
+          },
+        })[key]
     );
+    expect(readWorkspaiSettings()).toMatchObject({
+      aiProvider: 'openai-compatible',
+      preferredModel: 'user-model',
+      customAIBaseUrl: 'https://user.example.test/v1',
+      customAIModel: 'api-model',
+    });
     await setWorkspaiAIProvider('ollama');
-    expect(mockUpdate).toHaveBeenCalledWith('aiProvider', 'ollama', 2);
+    expect(mockUpdate).toHaveBeenCalledWith('aiProvider', 'ollama', 1);
+    await setWorkspaiCustomAIConfig({ provider: 'ollama', model: 'local-model' });
+    expect(mockUpdate.mock.calls.at(-1)).toMatchObject([
+      'aiProviderProfiles',
+      {
+        'openai-compatible': { baseUrl: 'https://user.example.test/v1', model: 'api-model' },
+        ollama: { model: 'local-model' },
+      },
+      1,
+    ]);
   });
 });

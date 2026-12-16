@@ -15,7 +15,7 @@ import type { CreationNavigationMessageHost } from './welcomePanelCreationNaviga
 import type { BootstrapPayloadHost } from './welcomePanelBootstrapPayload';
 import type { RecentWorkspacesHost } from './welcomePanelRecentWorkspaces';
 import type {
-  DashboardSection,
+  DashboardDestination,
   ReadyMessageHost,
   WorkspaceShareDashboardPayload,
 } from './welcomePanelReadyMessages';
@@ -53,7 +53,7 @@ export type WelcomePanelMessageHostFactoryBindings = {
   takePendingModuleModal: () => ModuleData | null;
   takePendingWorkspaceShareDashboardOpen: () => WorkspaceShareDashboardPayload | null;
   takePendingSetupTabOpen: () => boolean;
-  takePendingDashboardSectionOpen: () => DashboardSection | null;
+  takePendingDashboardSectionOpen: () => DashboardDestination | null;
   openSetupTab: (context: vscode.ExtensionContext) => void;
   openDashboardTab: (context: vscode.ExtensionContext) => void;
   getSelectedWorkspacePath: () => string | undefined;

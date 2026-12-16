@@ -6,7 +6,7 @@ import { requireStudioWorkspaceDirectory } from './studioWorkspaceAvailability.j
 import {
   assertStudioWorkspaceCommandApproval,
   describeStudioWorkspaceCommandFailure,
-  resolveStudioWorkspaceCommandPlan,
+  resolveStudioWorkspaceCommandExecutionPlan,
   runStudioWorkspaceCommand,
   type StudioWorkspaceCommandExecution,
   type StudioWorkspaceCommandRequest,
@@ -111,7 +111,7 @@ export async function executeStudioWorkspaceCommandTransaction(input: {
     changedPaths: string[];
   }): Promise<Record<string, unknown>>;
 }): Promise<StudioAgentToolResult<StudioWorkspaceCommandTransactionOutput>> {
-  const plan = resolveStudioWorkspaceCommandPlan({
+  const plan = await resolveStudioWorkspaceCommandExecutionPlan({
     workspacePath: input.workspacePath,
     projectPath: input.projectPath,
     request: input.request,

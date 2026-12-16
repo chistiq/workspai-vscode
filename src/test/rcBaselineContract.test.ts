@@ -41,8 +41,9 @@ describe('Release baseline contract', () => {
     expect(notes).toContain(`Workspai CLI ${VERIFIED_RAPIDKIT_CLI_VERSION}`);
     expect(detailedNotes).toContain(`# Workspai VS Code v${version}`);
     expect(detailedNotes).toContain(`workspai@${VERIFIED_RAPIDKIT_CLI_VERSION}`);
+    expect(detailedNotes).toContain(`Workspai CLI ${MIN_RAPIDKIT_CLI_VERSION} or newer`);
     expect(detailedNotes).toContain(
-      `Workspai CLI ${MIN_RAPIDKIT_CLI_VERSION} or newer; verified runtime: ${VERIFIED_RAPIDKIT_CLI_VERSION}`
+      `validated against Workspai CLI ${VERIFIED_RAPIDKIT_CLI_VERSION}`
     );
   });
 });

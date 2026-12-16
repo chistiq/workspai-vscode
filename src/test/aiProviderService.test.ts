@@ -48,6 +48,8 @@ import {
   runConfiguredAIProviderHealthCheck,
   setCustomAIAPIKey,
 } from '../core/aiProviderService.js';
+import { readWorkspaiSettings } from '../core/workspaiSettingsBridge.js';
+import { aiProviderTerminalReason } from '../core/aiProviderConfiguration.js';
 
 function createMockContext() {
   const secrets = new Map<string, string>();
@@ -65,6 +67,93 @@ function createMockContext() {
 }
 
 describe('aiProviderService', () => {
+  it('keeps an active request on its selected provider after the user switches settings', async () => {
+    mockGet.mockImplementation((key, fallback) => (key === 'aiProvider' ? 'ollama' : fallback));
+    const providerSettings = readWorkspaiSettings();
+    mockGet.mockImplementation((key, fallback) => (key === 'aiProvider' ? 'vscode-lm' : fallback));
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        choices: [
+          {
+            message: {
+              tool_calls: [{ id: 'tool-1', function: { name: 'inspect', arguments: '{}' } }],
+            },
+          },
+        ],
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(
+        askConfiguredAIProviderForToolAction(
+          createMockContext(),
+          [{ role: 'user', content: 'Inspect' }],
+          [{ name: 'inspect', description: 'Read settings' }],
+          undefined,
+          'copilot/auto',
+          [],
+          undefined,
+          undefined,
+          providerSettings
+        )
+      ).resolves.toMatchObject({ provider: 'ollama', modelId: 'gpt-oss:20b', type: 'tool' });
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        'http://localhost:11434/v1/chat/completions',
+        expect.objectContaining({
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+      expect(mockRequestAIModelToolAction).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('distinguishes expired provider quotas from missing Copilot availability and concurrent rate limits', () => {
+    expect(
+      aiProviderTerminalReason(Object.assign(new Error('Unavailable'), { code: 'QuotaExceeded' }))
+    ).toBe('ai-provider-quota');
+    expect(aiProviderTerminalReason(new Error('No VS Code language model is available.'))).toBe(
+      'ai-provider-unavailable'
+    );
+    expect(
+      aiProviderTerminalReason(new Error('Groq AI provider returned 429: Try again in 1s'))
+    ).toBe('ai-provider-unavailable');
+  });
+
+  it('tests Workers AI using the configured account and only its saved token', async () => {
+    const accountId = 'c'.repeat(32);
+    mockGet.mockImplementation((key, fallback) =>
+      key === 'aiProvider'
+        ? 'cloudflare'
+        : key === 'aiProviderProfiles'
+          ? { cloudflare: { accountId } }
+          : fallback
+    );
+    const context = createMockContext();
+    await setCustomAIAPIKey(context, 'test-groq-key', 'groq');
+    await setCustomAIAPIKey(context, 'test-cloudflare-token', 'cloudflare');
+    const fetchMock = vi.fn(async () =>
+      Response.json({ choices: [{ message: { content: 'OK' } }] })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(runConfiguredAIProviderHealthCheck(context)).resolves.toMatchObject({
+        provider: 'cloudflare',
+        ok: true,
+        model: '@cf/zai-org/glm-4.7-flash',
+      });
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/chat/completions`,
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: 'Bearer test-cloudflare-token' }),
+          redirect: 'error',
+        })
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('retains a real model fallback in an Auto-provider decision receipt', async () => {
     mockGet.mockImplementation((key: string, fallback: unknown) =>
       key === 'aiProvider' ? 'vscode-lm' : fallback

@@ -23,6 +23,34 @@ const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => fs.remove(root)));
 });
+
+it('releases automatic route preparation when a compatibility probe has not returned', async () => {
+  const root = await fs.realpath(
+    await fs.mkdtemp(path.join(os.tmpdir(), 'workspai-route-deadline-'))
+  );
+  roots.push(root);
+  await fs.writeJSON(path.join(root, 'package.json'), { name: 'route-fixture' });
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+  const readers = studioWorkspaceIntelligenceReaders(async () => {
+    deadline.abort();
+    return new Promise(() => {});
+  });
+  try {
+    const result = await readers.prepareTaskContext({
+      workspacePath: root,
+      projectPath: root,
+      automatic: true,
+      task: 'Inspect the source',
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      output: { status: 'unavailable', reason: 'deadline' },
+    });
+  } finally {
+    timeout.mockRestore();
+  }
+});
 const graph = {
   schemaVersion: 'workspace-knowledge-search.v1',
   graphSourceHash: 'a'.repeat(64),
@@ -204,7 +232,39 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
       },
     });
     expect(await fs.pathExists(path.join(source, '.workspai'))).toBe(false);
+    const selected = await readers.planProjectLifecycle({
+      workspacePath: source,
+      path: testFile,
+      checks: ['package-script/test:size'],
+    });
+    expect(selected, selected.error).toMatchObject({
+      ok: true,
+      output: {
+        plan: {
+          validation: {
+            requestedChecks: [{ name: 'test:size', runner: 'package-script', status: 'found' }],
+          },
+        },
+      },
+    });
+    expect(run.mock.calls.at(-1)?.[0].command.slice(-2)).toEqual([
+      '--check',
+      'package-script/test:size',
+    ]);
   }, 20000);
+
+  it('distinguishes an optional unavailable route from a verified route or a failed project check', async () => {
+    const f = await fixture();
+    f.run.mockResolvedValue({ failed: true, exitCode: 1, stderr: 'Graph access denied' });
+    const request = { workspacePath: f.workspace, project: 'billing', task: 'Inspect source' };
+    const result = await f.readers.prepareTaskContext({ ...request, automatic: true });
+    expect(result).toMatchObject({
+      ok: true,
+      output: { authority: 'assistant-task-context-preparation', status: 'unavailable' },
+    });
+    expect(result.output).not.toHaveProperty('context');
+    expect(await f.readers.prepareTaskContext(request)).toMatchObject({ ok: false });
+  });
 
   it('uses legacy full context only when the CLI explicitly rejects the route flag', async () => {
     const f = await fixture();
@@ -784,6 +844,67 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
       await f.readers.graphSearch({ workspacePath: f.workspace, query: 'auth' })
     ).toMatchObject({ output: { coverage: { graphSourceHash: 'b'.repeat(64) } } });
     expect(f.run).toHaveBeenCalledTimes(2);
+  });
+  it('requires exact one-run Agent approval before refreshing stale Graph metadata', async () => {
+    const f = await fixture();
+    const context = {
+      workspacePath: f.workspace,
+      projectPath: f.project,
+      sessionId: 'session',
+      requestId: 'request',
+      toolCallId: 'refresh',
+      signal: new AbortController().signal,
+    };
+    const raw = { task: 'Inspect source', refreshIfStale: true, view: 'full' };
+    const toolFor = (mode: 'plan' | 'agent') =>
+      createStudioAgentWorkspaiToolRegistry({
+        host: f.readers as StudioAgentWorkspaiToolHost,
+        cardId: `assistant:${mode}`,
+        assistantMode: mode,
+        executionAuthority: 'workspace',
+      }).get('prepare-workspai-task-context')!;
+    await expect(toolFor('plan').authorize!(raw, context)).rejects.toThrow(/Switch to Agent/);
+    const tool = toolFor('agent');
+    const permission = await tool.authorize!(raw, context);
+    expect(permission).toMatchObject({
+      risk: 'invasive',
+      approval: { scope: 'project', cwd: f.project, allowedExecutions: ['once'] },
+    });
+    await expect(tool.execute(raw, context)).rejects.toThrow(/requires approval/);
+    const approval = {
+      fingerprint: permission.approval!.fingerprint,
+      approvedAt: new Date().toISOString(),
+      approvedBy: 'test',
+    };
+    await expect(
+      tool.execute({ ...raw, task: 'Different task' }, { ...context, approval })
+    ).rejects.toThrow(/requires approval/);
+    expect(f.run).not.toHaveBeenCalled();
+    f.run.mockResolvedValueOnce({
+      failed: false,
+      exitCode: 0,
+      result: sealedTaskContext({
+        status: 'partial',
+        task: raw.task,
+        scope: {
+          project: 'billing',
+          projectPath: 'renamed-folder',
+          workspace: 'team',
+          binding: 'canonical-project-member',
+        },
+      }),
+    });
+    expect(await tool.execute(raw, { ...context, approval })).toMatchObject({ ok: true });
+    expect(f.run.mock.calls[0][0]).toMatchObject({
+      cwd: f.project,
+      command: expect.arrayContaining([
+        '--project',
+        f.project,
+        '--workspace',
+        f.workspace,
+        '--refresh-if-stale',
+      ]),
+    });
   });
   it('bounds large proof bodies without changing the CLI completeness verdict or original observations', () => {
     const large = {

@@ -15,6 +15,7 @@ export type StudioHostLanguageModelToolInfo = {
 };
 
 const READ_LIKE_TAGS = new Set(['read', 'readonly', 'read-only', 'search', 'fetch']);
+const HOST_TOOL_SETTING = 'assistant.disabledHostTools';
 
 export function isReadLikeHostLanguageModelTool(tags: readonly string[]): boolean {
   const normalized = tags.map((tag) => tag.trim().toLowerCase());
@@ -33,7 +34,21 @@ export function isReadLikeHostLanguageModelTool(tags: readonly string[]): boolea
   );
 }
 
-export function listStudioHostLanguageModelTools(): StudioHostLanguageModelToolInfo[] {
+function disabledHostTools(): Set<string> {
+  const configured = vscode.workspace
+    ?.getConfiguration?.('workspai')
+    .get<unknown>(HOST_TOOL_SETTING);
+  return new Set(
+    Array.isArray(configured)
+      ? configured
+          .filter((name): name is string => typeof name === 'string')
+          .map((name) => name.trim())
+          .filter(Boolean)
+      : []
+  );
+}
+
+function registeredStudioHostLanguageModelTools(): StudioHostLanguageModelToolInfo[] {
   return [...vscode.lm.tools]
     .filter((tool) => typeof tool.name === 'string' && tool.name.trim().length > 0)
     .map((tool) => ({
@@ -46,6 +61,53 @@ export function listStudioHostLanguageModelTools(): StudioHostLanguageModelToolI
       readLike: isReadLikeHostLanguageModelTool(tool.tags),
     }))
     .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+export function listStudioHostLanguageModelTools(): StudioHostLanguageModelToolInfo[] {
+  const disabled = disabledHostTools();
+  return registeredStudioHostLanguageModelTools().filter(({ name }) => !disabled.has(name));
+}
+
+export async function manageStudioHostLanguageModelTools(): Promise<void> {
+  const available = registeredStudioHostLanguageModelTools();
+  if (!available.length) {
+    void vscode.window.showInformationMessage(
+      'No VS Code or MCP host tools are registered in this window.'
+    );
+    return;
+  }
+  const disabled = disabledHostTools();
+  const selected = await vscode.window.showQuickPick(
+    available.map((tool) => ({
+      label: tool.name,
+      detail: tool.description.split(/\r?\n/u, 1)[0].slice(0, 180),
+      description: tool.readLike ? 'Read-like' : 'Approval required',
+      picked: !disabled.has(tool.name),
+    })),
+    {
+      title: 'Choose host tools for Workspai Assistant',
+      placeHolder: 'Selected tools can be discovered. Effectful tools still require approval.',
+      canPickMany: true,
+      matchOnDescription: true,
+      matchOnDetail: true,
+    }
+  );
+  if (!selected) {
+    return;
+  }
+  const enabled = new Set(selected.map((tool) => tool.label));
+  // Keep the latest preferences for disconnected servers or concurrent settings changes.
+  const updated = disabledHostTools();
+  for (const { name } of available) {
+    if (enabled.has(name)) {
+      updated.delete(name);
+    } else {
+      updated.add(name);
+    }
+  }
+  await vscode.workspace
+    .getConfiguration('workspai')
+    .update(HOST_TOOL_SETTING, [...updated].sort(), vscode.ConfigurationTarget.Global);
 }
 
 function textFromHostToolResult(result: vscode.LanguageModelToolResult): string {
@@ -78,6 +140,9 @@ export async function invokeStudioHostLanguageModelTool(input: {
   }>;
 }): Promise<StudioAgentToolResult> {
   const name = input.name.trim();
+  if (disabledHostTools().has(name)) {
+    return { ok: false, error: 'This host tool is disabled in Workspai Assistant settings.' };
+  }
   const catalog = listStudioHostLanguageModelTools();
   const tool = catalog.find((entry) => entry.name === name);
   if (!tool) {

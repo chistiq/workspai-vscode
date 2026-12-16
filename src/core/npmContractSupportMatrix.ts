@@ -69,6 +69,13 @@ export const NPM_CONTRACT_SUPPORT_MATRIX: NpmContractSupportEntry[] = [
       'Guards durable project ownership, managed paths, framework binding, and verification commands created by the CLI.',
   },
   {
+    contractPath: 'workspace-intelligence/agent-handoff.v1.json',
+    mode: 'mirrored-reserved',
+    extensionSurface: 'External agent host handoff compatibility boundary',
+    usage:
+      'Preserves the CLI handoff receipt for programmatic host adapters. Studio continues to consume the shared task route directly.',
+  },
+  {
     contractPath: 'workspace-activity-board.v1.json',
     mode: 'runtime-consumed',
     extensionSurface: 'Dashboard Live Operations and Command Center projection',

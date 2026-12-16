@@ -1,7 +1,7 @@
 import surface from '../../contracts/runtime-command-surface.v1.json';
 
 export const STUDIO_INTELLIGENCE_USAGE_HINT =
-  'For a concrete project change, use prepare-workspai-task-context once early with the known project-relative path. Read recovery on selection or budget refusal. Inspect live source, reuse lifecycle.test or call plan-project-lifecycle for a new path, and expand Graph IDs with query-workspace-graph and the supplied revision. If Graph is needed and access is blocked, ask for the exact Workspai workspace and use canonicalWorkspace for a scoped approval. Continue native search when unavailable. Use full context for additional grounding or Skills. Resolve paths from the selected source root and use the existing selection and approval flow. Run the relevant check after the last edit and report its observed result.';
+  'Use the prepared project task route when provided. Request prepare-workspai-task-context when missing or when you have a new source path. Follow live source locators and pass exact check selectors to plan-project-lifecycle. Expand Graph IDs with query-workspace-graph and the supplied revision. Use canonicalWorkspace for a scoped Graph read when approved. In Agent, when structured recovery calls for a stale refresh and Graph is necessary, retry once with refreshIfStale through the approval prompt. Continue live source inspection if unavailable. Resolve work from the selected project root and report only checks observed after the last edit.';
 
 export const STUDIO_INTELLIGENCE_KNOWLEDGE = {
   reference:

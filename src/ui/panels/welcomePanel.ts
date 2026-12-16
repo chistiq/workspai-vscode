@@ -67,7 +67,11 @@ import {
   type WorkspaceGraphRecordingState,
 } from '../../contracts/workspaceGraphRecording.js';
 import type { AiModalMessageHost } from './welcomePanelAiModalMessages';
-import type { ReadyMessageHost } from './welcomePanelReadyMessages';
+import {
+  dashboardDestinationMessage,
+  type DashboardDestination,
+  type ReadyMessageHost,
+} from './welcomePanelReadyMessages';
 import type { CreationNavigationMessageHost } from './welcomePanelCreationNavigationMessages';
 import type { RecentWorkspacesHost } from './welcomePanelRecentWorkspaces';
 import {
@@ -253,14 +257,7 @@ export class WelcomePanel {
   /** Setup tab switch queued until dashboard webview is ready */
   private static _pendingSetupTabOpen = false;
   /** Dashboard section switch queued until dashboard webview is ready */
-  private static _pendingDashboardSectionOpen:
-    | 'overview'
-    | 'repair'
-    | 'evidence'
-    | 'operate'
-    | 'console'
-    | 'catalog'
-    | null = null;
+  private static _pendingDashboardSectionOpen: DashboardDestination | null = null;
   /** Cached extension context so static methods can open the panel */
   private static _extensionContext: vscode.ExtensionContext | undefined;
 
@@ -463,16 +460,16 @@ export class WelcomePanel {
 
   public static openDashboardSectionTab(
     context: vscode.ExtensionContext,
-    section: 'overview' | 'repair' | 'evidence' | 'operate' | 'console' | 'catalog'
+    section: DashboardDestination
   ): void {
     WelcomePanel._extensionContext = context;
     if (WelcomePanel._dashboardPanel?._isReady) {
       WelcomePanel.currentPanel = WelcomePanel._dashboardPanel;
       WelcomePanel._dashboardPanel._panel.reveal();
-      WelcomePanel._dashboardPanel._postWebviewMessage('setActiveView', {
-        view: 'dashboard',
-        dashboardSection: section,
-      });
+      WelcomePanel._dashboardPanel._postWebviewMessage(
+        'setActiveView',
+        dashboardDestinationMessage(section)
+      );
       return;
     }
 

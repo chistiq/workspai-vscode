@@ -16,11 +16,33 @@ interface ModelSelectionCacheEntry {
 const MODEL_SELECTION_TTL_MS = 5 * 60 * 1000;
 let modelSelectionCache: ModelSelectionCacheEntry | null = null;
 
-async function selectModelByPreference(pref: string): Promise<{
+export async function listCallableVSCodeModels(): Promise<vscode.LanguageModelChat[]> {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const models = await Promise.race([
+      vscode.lm.selectChatModels(),
+      new Promise<never>((_, reject) => {
+        deadline = setTimeout(
+          () => reject(new Error('AI model request timed out while discovering VS Code models.')),
+          5_000
+        );
+      }),
+    ]);
+    return models.filter(languageModelSupportsExtensionRequests);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+async function selectModelByPreference(
+  pref: string,
+  available?: readonly vscode.LanguageModelChat[]
+): Promise<{
   model: vscode.LanguageModelChat;
   modelId: string;
 }> {
   const normalizeModelKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const allModels = available ?? (await listCallableVSCodeModels());
 
   if (
     modelSelectionCache &&
@@ -29,10 +51,7 @@ async function selectModelByPreference(pref: string): Promise<{
   ) {
     const cachedModel = modelSelectionCache.result.model;
     const cachedIdentity = normalizeModelKey(languageModelSelectionIdentifier(cachedModel));
-    const liveModels = (await vscode.lm.selectChatModels()).filter(
-      languageModelSupportsExtensionRequests
-    );
-    const stillAvailable = liveModels.find((model) => {
+    const stillAvailable = allModels.find((model) => {
       return normalizeModelKey(languageModelSelectionIdentifier(model)) === cachedIdentity;
     });
 
@@ -86,10 +105,6 @@ async function selectModelByPreference(pref: string): Promise<{
     };
     return result;
   };
-
-  const allModels = (await vscode.lm.selectChatModels()).filter(
-    languageModelSupportsExtensionRequests
-  );
 
   const getModelSortKey = (model: vscode.LanguageModelChat): string => {
     const normalizedId = normalizeModelKey(model.id);
@@ -183,7 +198,7 @@ async function selectModelByPreference(pref: string): Promise<{
   }
 
   throw new Error(
-    'No AI language model available. Please install GitHub Copilot or another compatible Copilot extension.'
+    'No VS Code language model is available. Open Workspai Settings > AI & Models to choose Ollama or a cloud provider, or enable a VS Code model.'
   );
 }
 
@@ -191,23 +206,25 @@ async function selectModelByPreference(pref: string): Promise<{
  * Select the language model according to the user's VS Code preference.
  * Falls back to auto-detection when set to "auto" or unrecognized.
  */
-export async function selectModelWithPreference(): Promise<{
+export async function selectModelWithPreference(
+  available?: readonly vscode.LanguageModelChat[]
+): Promise<{
   model: vscode.LanguageModelChat;
   modelId: string;
 }> {
   const pref = vscode.workspace.getConfiguration('workspai').get<string>('preferredModel', 'auto');
-  return selectModelByPreference(pref);
+  return selectModelByPreference(pref, available);
 }
 
 /**
  * Force auto model selection regardless of user preference.
  * Use this for behind-the-scenes analysis flows where no explicit user model is chosen.
  */
-export async function selectModelAuto(): Promise<{
+export async function selectModelAuto(available?: readonly vscode.LanguageModelChat[]): Promise<{
   model: vscode.LanguageModelChat;
   modelId: string;
 }> {
-  return selectModelByPreference('auto');
+  return selectModelByPreference('auto', available);
 }
 
 export function resetModelSelectionCache(): void {

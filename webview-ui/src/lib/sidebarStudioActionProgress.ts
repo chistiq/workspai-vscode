@@ -204,6 +204,11 @@ const STUDIO_AGENT_TOOL_LABELS: Record<
     completed: 'Read repository instructions',
     failed: 'Instructions need review',
   },
+  'prepare-workspai-task-context': {
+    running: 'Preparing project guidance',
+    completed: 'Read project guidance',
+    failed: 'Project guidance could not be read',
+  },
   'recover-active-blocker': {
     running: 'Preparing the repair path',
     completed: 'Repair path ready',

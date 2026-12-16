@@ -2,7 +2,7 @@
   "name": "rapidkit-vscode",
   "displayName": "Workspai – AI Coding Assistant",
   "description": "Open-source AI coding assistant for VS Code. Search your codebase, review edits, run project tests, and scaffold apps with Workspace Intelligence.",
-  "version": "0.51.2",
+  "version": "0.52.0",
   "packageManager": "npm@10.8.2",
   "publisher": "rapidkit",
   "icon": "media/icons/icon.png",
@@ -56,6 +56,9 @@
     "webview-ui"
   ],
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onUri"
+  ],
   "contributes": {
     "languageModelTools": [
       {
@@ -219,6 +222,31 @@
       }
     ],
     "commands": [
+      {
+        "command": "workspai.assistant.fixTestFailure",
+        "title": "Fix Test Failure with Workspai",
+        "category": "Workspai"
+      },
+      {
+        "command": "workspai.assistant.rerunTestItem",
+        "title": "Rerun This Test with Workspai",
+        "category": "Workspai"
+      },
+      {
+        "command": "workspai.assistant.selectProfile",
+        "title": "Select Assistant Profile",
+        "category": "Workspai"
+      },
+      {
+        "command": "workspai.assistant.manageWorktrees",
+        "title": "Manage Assistant Worktrees",
+        "category": "Workspai"
+      },
+      {
+        "command": "workspai.assistant.manageAutomations",
+        "title": "Manage Automations",
+        "category": "Workspai"
+      },
       {
         "command": "workspai.createWorkspace",
         "title": "Create Workspace",
@@ -1296,6 +1324,11 @@
         "command": "workspai.assistant.nextEdit",
         "title": "Suggest Next Edit (Preview)",
         "category": "Workspai"
+      },
+      {
+        "command": "workspai.assistant.manageHostTools",
+        "title": "Manage Assistant Host Tools",
+        "category": "Workspai"
       }
     ],
     "viewsContainers": {
@@ -1449,6 +1482,34 @@
       }
     ],
     "menus": {
+      "testing/item/context": [
+        {
+          "command": "workspai.assistant.fixTestFailure",
+          "when": "isWorkspaceTrusted && testing.testItemHasUri && testResultState =~ /^(failed|errored)$/"
+        },
+        {
+          "command": "workspai.assistant.rerunTestItem",
+          "when": "isWorkspaceTrusted && testing.testItemHasUri"
+        }
+      ],
+      "testing/item/result": [
+        {
+          "command": "workspai.assistant.fixTestFailure",
+          "when": "isWorkspaceTrusted && testResultState =~ /^(failed|errored)$/"
+        }
+      ],
+      "testing/message/context": [
+        {
+          "command": "workspai.assistant.fixTestFailure",
+          "when": "isWorkspaceTrusted"
+        }
+      ],
+      "testing/message/content": [
+        {
+          "command": "workspai.assistant.fixTestFailure",
+          "when": "isWorkspaceTrusted"
+        }
+      ],
       "commandPalette": [
         {
           "command": "workspai.showWelcome"
@@ -1553,11 +1614,35 @@
           "when": "false"
         },
         {
+          "command": "workspai.assistant.fixTestFailure",
+          "when": "false"
+        },
+        {
           "command": "workspai.assistant.inlineEdit",
           "when": "false"
         },
         {
+          "command": "workspai.assistant.manageAutomations",
+          "when": "false"
+        },
+        {
+          "command": "workspai.assistant.manageHostTools",
+          "when": "false"
+        },
+        {
+          "command": "workspai.assistant.manageWorktrees",
+          "when": "false"
+        },
+        {
           "command": "workspai.assistant.nextEdit",
+          "when": "false"
+        },
+        {
+          "command": "workspai.assistant.rerunTestItem",
+          "when": "false"
+        },
+        {
+          "command": "workspai.assistant.selectProfile",
           "when": "false"
         },
         {
@@ -2162,6 +2247,26 @@
         }
       ],
       "view/title": [
+        {
+          "command": "workspai.assistant.selectProfile",
+          "when": "view == workspaiSecondarySidebar && isWorkspaceTrusted",
+          "group": "assistant@1"
+        },
+        {
+          "command": "workspai.assistant.manageWorktrees",
+          "when": "view == workspaiSecondarySidebar && isWorkspaceTrusted",
+          "group": "assistant@2"
+        },
+        {
+          "command": "workspai.assistant.manageAutomations",
+          "when": "view == workspaiSecondarySidebar && isWorkspaceTrusted",
+          "group": "assistant@3"
+        },
+        {
+          "command": "workspai.assistant.manageHostTools",
+          "when": "view == workspaiSecondarySidebar || view == rapidkitActionsWebview",
+          "group": "assistant"
+        },
         {
           "command": "workspai.debugWithAI",
           "when": "view == rapidkitActionsWebview",
@@ -3120,6 +3225,16 @@
           "maximum": 600000,
           "description": "Deadline in milliseconds for each assistant model/tool decision, including reasoning and generated file edits. Separate from text streaming; Stop remains available while waiting."
         },
+        "workspai.assistant.disabledHostTools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "Exact VS Code or MCP tool names disabled for Workspai Assistant. Use **Manage Assistant Host Tools** in the Workspai view menu to choose from tools registered in this window."
+        },
         "workspai.aiStreamTimeoutMs": {
           "type": "number",
           "default": 45000,
@@ -3130,8 +3245,8 @@
         "workspai.preferredModel": {
           "type": "string",
           "default": "auto",
-          "markdownDescription": "Preferred AI model for Workspai AI features. Use `auto` to pick the best entitled VS Code language model, or set a specific model id/name from `Developer: Show Language Model Information`. Requires GitHub Copilot or another compatible language-model extension.",
-          "scope": "window"
+          "markdownDescription": "Default model when the Workspai AI provider is VS Code Language Models. Use `auto` to select an available VS Code model, or enter its model ID. Set API and Ollama models under Workspai Settings > AI & Models.",
+          "scope": "machine"
         },
         "workspai.themeMode": {
           "type": "string",
@@ -3164,6 +3279,7 @@
             "mistral",
             "xai",
             "ollama",
+            "cloudflare",
             "openai-compatible"
           ],
           "enumDescriptions": [
@@ -3178,22 +3294,23 @@
             "Use Mistral and Codestral-compatible models.",
             "Use Grok models through xAI.",
             "Use a local Ollama server.",
+            "Use Cloudflare Workers AI with your account ID and API token.",
             "Use a custom OpenAI-compatible API endpoint with the key stored in VS Code Secret Storage."
           ],
-          "markdownDescription": "AI provider used by Workspai Studio and AI workflows.",
-          "scope": "window"
+          "markdownDescription": "AI provider used by Workspai Studio and AI workflows. Configure this in User Settings.",
+          "scope": "machine"
         },
         "workspai.customAIBaseUrl": {
           "type": "string",
           "default": "",
           "markdownDescription": "Legacy base URL setting for the custom OpenAI-compatible provider. Provider-specific endpoints are managed by `workspai.aiProviderProfiles`.",
-          "scope": "window"
+          "scope": "machine"
         },
         "workspai.customAIModel": {
           "type": "string",
           "default": "",
           "markdownDescription": "Legacy model setting for the custom OpenAI-compatible provider. Provider-specific models are managed by `workspai.aiProviderProfiles`.",
-          "scope": "window"
+          "scope": "machine"
         },
         "workspai.semanticSearch.enabled": {
           "type": "boolean",
@@ -3234,12 +3351,16 @@
               },
               "model": {
                 "type": "string"
+              },
+              "accountId": {
+                "type": "string",
+                "description": "Cloudflare Account ID used only by the Workers AI provider."
               }
             },
             "additionalProperties": false
           },
-          "markdownDescription": "Per-provider endpoint and model overrides managed by the Workspai Settings view. API keys are never stored here; they remain in VS Code Secret Storage.",
-          "scope": "window"
+          "markdownDescription": "User-owned provider endpoints and models managed by the Workspai Settings view. API keys are stored in VS Code Secret Storage.",
+          "scope": "machine"
         }
       }
     },
@@ -3390,7 +3511,7 @@
   "dependencies": {
     "adm-zip": "^0.6.0",
     "ajv": "8.20.0",
-    "archiver": "^7.0.1",
+    "archiver": "^8.0.0",
     "axios": "^1.18.1",
     "chalk": "^5.3.0",
     "execa": "^9.3.1",
@@ -3421,15 +3542,19 @@
     "prettier": "^3.2.5",
     "typescript": "^5.5.0",
     "vitest": "^4.0.7",
-    "workspai": "0.83.0"
+    "workspai": "0.84.0"
   },
   "overrides": {
+    "cross-spawn": "^7.1.2",
     "diff": "^8.0.3",
     "fast-uri": "^3.1.7",
     "postcss": {
       "nanoid": "3.3.18"
     },
     "qs": "^6.16.0",
+    "readdir-glob": {
+      "minimatch": "^11.0.8"
+    },
     "serialize-javascript": "^7.0.5"
   },
   "lint-staged": {

@@ -35,7 +35,7 @@ import {
 import { runRapidkitStreaming } from './streamingRapidkitRunner.js';
 import { studioWorkspaceIntelligenceReaders } from './studioWorkspaceIntelligenceReads.js';
 import {
-  resolveStudioWorkspaceCommandPlan,
+  resolveStudioWorkspaceCommandExecutionPlan,
   type StudioWorkspaceCommandRequest,
 } from './studioWorkspaceCommand.js';
 import { executeStudioWorkspaceCommandTransaction } from './studioWorkspaceCommandTransaction.js';
@@ -489,7 +489,7 @@ export async function runNativeChatStudioAgent(input: {
       reportProgress?: (data: Record<string, unknown>) => Promise<void>;
     }) => {
       try {
-        const commandPlan = resolveStudioWorkspaceCommandPlan({
+        const commandPlan = await resolveStudioWorkspaceCommandExecutionPlan({
           workspacePath: request.workspacePath,
           projectPath: request.projectPath,
           request: request.request,

@@ -127,7 +127,9 @@ export function renderNativeStudioAgentEvent(
   const data = eventRecord(event.data);
   const tool = displayToolName(data.toolName);
   if (event.type === 'tool.started') {
-    stream.progress(`${tool}…`);
+    stream.progress(
+      data.toolName === 'prepare-workspai-task-context' ? 'Preparing project guidance…' : `${tool}…`
+    );
     return;
   }
   if (event.type === 'tool.approval.requested') {
@@ -186,6 +188,10 @@ export function renderNativeStudioAgentEvent(
       return;
     }
     const output = eventRecord(data.output);
+    if (data.toolName === 'prepare-workspai-task-context' && typeof output.summary === 'string') {
+      stream.progress(redactLocalPathsForConsumer(output.summary));
+      return;
+    }
     const unsupported = Array.isArray(output.contentParts)
       ? output.contentParts.map(eventRecord).filter((part) => part.supported === false)
       : [];

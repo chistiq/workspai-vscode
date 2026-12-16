@@ -2,7 +2,7 @@
 
 <!-- WORKSPAI:CLI-RELEASE-POLICY:START -->
 
-> Extension 0.51.2 · verified with Workspai CLI 0.83.0 · minimum compatible CLI 0.80.0
+> Extension 0.52.0 · verified with Workspai CLI 0.84.0 · minimum compatible CLI 0.80.0
 
 <!-- WORKSPAI:CLI-RELEASE-POLICY:END -->
 
@@ -28,22 +28,50 @@ scaffolding and module bridge uses Python.
 
 ## Configure an AI provider
 
-Open **Dashboard > Settings > AI & Models** and choose a provider. For VS Code
-models, refresh the available models and choose a default or Auto. The list
-reflects models currently exposed to extensions by your installed providers.
+Open **Manage AI providers** from the model menu in Create or Assistant, or go
+to **Dashboard > Settings > AI & Models**. The VS Code option lists models
+currently exposed to extensions by your installed providers. If Copilot is
+unavailable or its quota is exhausted, choose another provider and continue the
+same session. An active run keeps its selected provider. Switching applies to
+your next request, including the context used when resuming a session.
 
-For an API provider, choose the exact model ID and save the provider config when
-you change it. Official provider URLs are fixed; use **Custom OpenAI-compatible
-API** for another endpoint. HTTPS is required except for localhost HTTP endpoints,
-including IPv6 loopback. Base URLs must not contain credentials or query tokens.
+- **Ollama** checks the running server on the VS Code extension host. Select
+  **Local Models** under **AI & Models** with Ollama selected. Start Ollama on
+  the extension host, then save its base URL (usually `http://localhost:11434/v1`).
+  In a remote VS Code window, use the machine or container that runs the
+  Workspai extension. If downloads are disabled, read the connection status
+  in the panel and select **Retry Ollama connection** after fixing it.
+  **Recommended** lists exact tags and estimated download sizes. **Installed**
+  lists models detected by Ollama and offers a tool-call check using a synthetic
+  request. A successful check only verifies that request. Select an installed
+  model from the model list to use it on the next request. Download and removal
+  require confirmation. To remove the active model, select a different model first.
+  Cancelling a download request is followed by a fresh inventory check, because
+  the Ollama server owns the download. The Ollama library link shows current
+  upstream tags. For a custom endpoint, enter its model ID manually.
+- **OpenRouter** opens its sign-in page the first time you pick it without a
+  saved key. You can also select **Connect with OpenRouter**. Approve access in
+  your browser and return to Workspai. The browser may ask permission to open
+  VS Code, and the final page includes a return link. Workspai saves the API
+  key in VS Code Secret Storage. Use **Get API key manually** if the browser
+  cannot reach the sign-in callback on your VS Code host.
+- **Groq**, **Gemini**, and **Cloudflare Workers AI** have starter models on
+  eligible free tiers. The official setup page opens when a key is needed.
+  Paste and save your own key. Cloudflare also requires your Account ID from
+  **Workers AI > Use REST API**. Check your provider's data policy, quota, and
+  billing settings before sending project data.
+- **Custom OpenAI-compatible API** accepts an exact model ID and a custom base
+  URL. Use HTTPS for hosted endpoints. Localhost HTTP and IPv6 loopback are
+  supported. Enter credentials in the API key field rather than in the URL.
 
-Save the API key separately in VS Code Secret Storage, then select **Test
-provider**. The test uses the saved configuration and makes a minimal live model
-request; provider charges may apply. **Configured** means required settings are
-present; a successful test confirms the connection for that request. It does not
-certify every model capability or future request. Unsaved config or key changes
-must be saved before testing. Save errors remain visible and keep your key draft.
-Settings with an existing workspace override are updated at that same scope.
+Save model and connection changes, then select **Test provider**. The test uses
+the saved connection and sends a minimal live model request, which can count
+toward usage or billing. **Configured** means required settings are present. A
+successful test verifies the connection for that request. Tool, image, and
+context-window support depend on the selected model. API keys stay in VS Code
+Secret Storage. Provider selection, endpoints, and models come from User Settings
+on the extension host. If you previously configured a provider in workspace
+settings, save its connection again in **Settings > AI & Models**.
 
 ## Assistant conversations and coding
 
@@ -215,6 +243,39 @@ path or unique name. These tools do not create, adopt or edit projects. Graph re
 use the CLI's freshness behavior and may refresh its derived Graph cache. Their
 availability and selection in another agent depend on that host's tool support.
 
+### Test failures, profiles, worktrees, and automations
+
+Open the context menu on a failed item in Test Explorer or on its failure
+message and choose **Fix Test Failure with Workspai**. Assistant opens a draft
+linked to that item. For supported Node test runner and local Vitest cases,
+Assistant requests permission for the focused rerun and requires a result for
+the selected test after the final edit. Choose **Rerun This Test with Workspai**
+to hand a uniquely resolved item back to Test Explorer. For other test
+controllers, review the result in Test Explorer when Assistant cannot observe
+it.
+
+Open the menu in the Workspai view title to find these workflows.
+
+- **Select Assistant Profile** loads an approved `.github/agents/*.agent.md`
+  profile from the project or workspace. Its YAML frontmatter can include
+  `name`, `description`, and `workspaiTools` with Workspai tool IDs. An
+  explicit tool list narrows the available tools. Changes to an approved
+  profile require reselecting it. Assistant can discover relevant guidance
+  from `.agents/skills/*/SKILL.md`, `.github/skills/*/SKILL.md`, and the
+  Workspace Intelligence skill index within the current scope.
+- **Manage Assistant Worktrees** creates a branch and independent checkout
+  from committed Git HEAD, then opens a separate VS Code window. Reopen
+  previous checkouts from the same menu. Changes, dependency installs, and
+  ignored files in the original working directory stay there.
+- **Manage Automations** schedules strict Workspace Intelligence verification
+  for an open, trusted workspace or a registered project. Choose every 24
+  hours or every 7 days, pause and resume, run on demand, and review a saved
+  result in Assistant Ask. The schedule runs in the local VS Code extension
+  host and catches up on the latest missed interval when the workspace
+  reopens. History records scope, time, status, and exit code when observed.
+  CLI verification evaluates the recorded workspace evidence and updates its
+  canonical verification report.
+
 ## Install
 
 1. Install **Workspai** from the VS Code Marketplace.
@@ -226,7 +287,7 @@ availability and selection in another agent depend on that host's tool support.
 3. Optional: install the CLI when you also want terminal access:
 
    ```bash
-   npm install -g workspai@0.83.0
+   npm install -g workspai@0.84.0
    workspai --version
    ```
 

@@ -59,6 +59,7 @@ import {
   WorkspaiSettingsPanel,
   type WorkspaiAIProviderDefinition,
 } from '@/components/WorkspaiSettingsPanel';
+import type { OpenRouterBrowserSignInStatus } from '../../src/core/openRouterBrowserSignIn';
 import { WorkspaiThemeProvider } from '@/components/WorkspaiThemeProvider';
 import { RepositoryAnalysisPanel } from '@/components/RepositoryAnalysisPanel';
 import { ChangeReviewPanel } from '@/components/ChangeReviewPanel';
@@ -205,6 +206,8 @@ export function App() {
   const [aiProviderCatalog, setAIProviderCatalog] = useState<WorkspaiAIProviderDefinition[]>([]);
   const [customAIBaseUrl, setCustomAIBaseUrl] = useState('');
   const [customAIModel, setCustomAIModel] = useState('');
+  const [cloudflareAccountId, setCloudflareAccountId] = useState('');
+  const [openRouterBrowserSignIn, setOpenRouterBrowserSignIn] = useState<OpenRouterBrowserSignInStatus>();
   const [aiProviderStatus, setAIProviderStatus] = useState<{
     provider: string;
     ready: boolean;
@@ -1471,6 +1474,17 @@ export function App() {
           setCustomAIModel(
             typeof message.data?.customAIModel === 'string' ? message.data.customAIModel : ''
           );
+          setCloudflareAccountId(
+            typeof message.data?.cloudflareAccountId === 'string' ? message.data.cloudflareAccountId : ''
+          );
+          const signIn = message.data?.openRouterBrowserSignIn;
+          setOpenRouterBrowserSignIn(
+            signIn?.status === 'pending' || signIn?.status === 'connected'
+              ? { status: signIn.status }
+              : (signIn?.status === 'cancelled' || signIn?.status === 'failed') && typeof signIn.message === 'string'
+                ? { status: signIn.status, message: signIn.message }
+                : undefined
+          );
           setAIProviderStatus(
             message.data?.aiProviderStatus && typeof message.data.aiProviderStatus === 'object'
               ? message.data.aiProviderStatus
@@ -1544,6 +1558,9 @@ export function App() {
             message.data?.view === 'setup'
           ) {
             setActiveView(message.data.view);
+            if (message.data.view === 'settings') {
+              refreshWorkspaiSettings();
+            }
             if (message.data.view === 'dashboard' && message.data.dashboardSection) {
               updateDashboardSection(normalizeDashboardSection(message.data.dashboardSection), {
                 navigationSource: 'host_message',
@@ -2619,6 +2636,10 @@ export function App() {
               aiProviderCatalog={aiProviderCatalog}
               customAIBaseUrl={customAIBaseUrl}
               customAIModel={customAIModel}
+              cloudflareAccountId={cloudflareAccountId}
+              openRouterBrowserSignIn={openRouterBrowserSignIn}
+              onOpenRouterConnect={() => providerSettingsActions.dispatch('connectOpenRouterInBrowser')}
+              onOpenRouterCancel={() => providerSettingsActions.dispatch('cancelOpenRouterBrowserSignIn')}
               aiProviderStatus={aiProviderStatus}
               aiProviderHealthCheck={providerSettingsActions.healthCheck}
               providerHealthChecking={providerSettingsActions.pending === 'testAIProvider'}

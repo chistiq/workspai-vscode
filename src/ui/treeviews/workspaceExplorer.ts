@@ -7,19 +7,16 @@ import * as vscode from 'vscode';
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import * as os from 'os';
-import archiver from 'archiver';
 import { WorkspaiWorkspace } from '../../types';
 import { WorkspaceManager } from '../../core/workspaceManager';
 import { CoreVersionService, CoreVersionInfo } from '../../core/coreVersionService';
 import {
   downloadWorkspaceArchiveToTemp,
-  buildWorkspaceArchiveManifest,
   persistWorkspaceShipHandoffManifest,
   extractWorkspaceArchiveToTemp,
   sanitizeWorkspaceArchiveName,
-  shouldExcludeWorkspaceArchivePath,
   verifyWorkspaceArchive,
-  WORKSPACE_ARCHIVE_MANIFEST_PATH,
+  writeWorkspaceArchive,
 } from '../../utils/workspaceArchive';
 import {
   PROJECT_MODULE_REGISTRY_RELATIVE_PATHS,
@@ -825,52 +822,14 @@ export class WorkspaceExplorerProvider implements vscode.TreeDataProvider<Worksp
           return;
         }
 
-        progress.report({ increment: 10, message: 'Creating ZIP archive...' });
-
-        // Create archive
-        const archive = archiver('zip', {
-          zlib: { level: 9 }, // Maximum compression
-        });
-
-        const output = fs.createWriteStream(saveUri.fsPath);
-
-        // Pipe archive to file
-        archive.pipe(output);
-
-        progress.report({ increment: 20, message: 'Adding workspace files...' });
-
-        const manifest = await buildWorkspaceArchiveManifest({
+        progress.report({ increment: 30, message: 'Compressing workspace files...' });
+        const manifest = await writeWorkspaceArchive({
           workspacePath: workspace.path,
           workspaceName: workspace.name,
+          archivePath: saveUri.fsPath,
         });
 
-        // Add workspace directory with exclusions
-        archive.directory(
-          workspace.path,
-          false,
-          (entry: { name: string } | false): { name: string } | false => {
-            if (shouldExcludeWorkspaceArchivePath(entry && entry.name ? entry.name : '')) {
-              return false;
-            }
-            return entry;
-          }
-        );
-        archive.append(`${JSON.stringify(manifest, null, 2)}\n`, {
-          name: WORKSPACE_ARCHIVE_MANIFEST_PATH,
-        });
-
-        progress.report({ increment: 30, message: 'Compressing files...' });
-
-        // Finalize archive
-        await archive.finalize();
-
-        // Wait for stream to finish
-        await new Promise<void>((resolve, reject) => {
-          output.on('close', () => resolve());
-          output.on('error', reject);
-        });
-
-        progress.report({ increment: 20, message: 'Recording ship handoff manifest...' });
+        progress.report({ increment: 50, message: 'Recording ship handoff manifest...' });
 
         await persistWorkspaceShipHandoffManifest({
           workspacePath: workspace.path,

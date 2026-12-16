@@ -88,7 +88,10 @@ export function useAIProviderSettingsActions(provider: string, configurationKey 
 
   const dispatch = (command: string, data: Record<string, unknown> = {}) => {
     if (active.current) {
-      return;
+      if (command !== 'setAIProvider' || active.current.command !== 'testAIProvider') {
+        return;
+      }
+      clearTimeout(timer.current);
     }
     const target =
       command === 'setAIProvider' && typeof data.provider === 'string' ? data.provider : provider;

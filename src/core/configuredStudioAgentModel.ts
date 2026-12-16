@@ -6,6 +6,7 @@ import {
 } from './studioAgentModelProtocol.js';
 import type { StudioAgentPersistedSession } from './studioAgentEvents.js';
 import type { AIMessagePathIdentity } from './aiService.js';
+import { readWorkspaiSettings, type WorkspaiSettingsSnapshot } from './workspaiSettingsBridge.js';
 
 /** One provider/model adapter for sidebar, native Chat and governed continuations. */
 export function createConfiguredStudioAgentModel(input: {
@@ -13,6 +14,7 @@ export function createConfiguredStudioAgentModel(input: {
   objective: string;
   token?: vscode.CancellationToken;
   modelId?: string;
+  providerSettings?: WorkspaiSettingsSnapshot;
   pathIdentities?: ReadonlyArray<AIMessagePathIdentity>;
   restoredSession?: StudioAgentPersistedSession;
   history?: StudioAgentConversationMessage[];
@@ -20,6 +22,7 @@ export function createConfiguredStudioAgentModel(input: {
 }): ContractStudioAgentModelAdapter {
   // A resumed request gets a new adapter and may try the selected model again.
   const quotaFailures = new Map<string, unknown>();
+  const providerSettings = input.providerSettings ?? readWorkspaiSettings();
   const model = new ContractStudioAgentModelAdapter(
     input.objective,
     async (_prompt, request) => {
@@ -31,7 +34,8 @@ export function createConfiguredStudioAgentModel(input: {
         input.modelId,
         input.pathIdentities,
         request.onProgress,
-        quotaFailures
+        quotaFailures,
+        providerSettings
       );
       const resolution = {
         provider: response.provider,

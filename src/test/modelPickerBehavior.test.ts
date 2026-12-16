@@ -91,15 +91,14 @@ describe('ModelPicker keyboard focus', () => {
     });
     expect(dom.window.document.activeElement).toBe(options[1]);
 
-    const originalMenuTop = (
-      dom.window.document.querySelector('[role="listbox"]') as HTMLDivElement
-    ).style.top;
+    const originalMenuTop = (dom.window.document.querySelector('[role="dialog"]') as HTMLDivElement)
+      .style.top;
     await act(async () => {
       triggerTop = 400;
       dom!.window.document.dispatchEvent(new dom!.window.Event('scroll'));
     });
 
-    const menu = dom.window.document.querySelector('[role="listbox"]') as HTMLDivElement;
+    const menu = dom.window.document.querySelector('[role="dialog"]') as HTMLDivElement;
     expect(menu.style.top).not.toBe(originalMenuTop);
     expect(dom.window.document.activeElement).toBe(options[1]);
   });

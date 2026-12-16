@@ -10,6 +10,7 @@ export const AI_PROVIDER_IDS = [
   'mistral',
   'xai',
   'ollama',
+  'cloudflare',
   'openai-compatible',
 ] as const;
 
@@ -29,6 +30,10 @@ export interface AIProviderDefinition {
   apiKeyLabel: string;
   docsUrl?: string;
   apiKeyUrl?: string;
+  installUrl?: string;
+  starterModel?: string;
+  setupHint?: string;
+  requiresAccountId?: boolean;
   configurableBaseUrl: boolean;
 }
 
@@ -85,7 +90,10 @@ const PROVIDERS: readonly AIProviderDefinition[] = [
     protocol: 'openai-compatible',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     defaultModel: 'gemini-3.6-flash',
-    modelSuggestions: ['gemini-3.6-flash', 'gemini-3.1-pro-preview'],
+    modelSuggestions: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-pro-preview'],
+    starterModel: 'gemini-3.5-flash-lite',
+    setupHint:
+      'Free-tier availability depends on your region and account. Google may use free-tier inputs to improve its products.',
     requiresApiKey: true,
     apiKeyLabel: 'Gemini API key',
     docsUrl: 'https://ai.google.dev/gemini-api/docs/openai',
@@ -131,10 +139,14 @@ const PROVIDERS: readonly AIProviderDefinition[] = [
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     defaultModel: '~anthropic/claude-sonnet-latest',
     modelSuggestions: [
+      'openrouter/free',
       '~anthropic/claude-sonnet-latest',
       '~openai/gpt-latest',
       '~moonshotai/kimi-latest',
     ],
+    starterModel: 'openrouter/free',
+    setupHint:
+      'The free router selects from available free models. Daily limits, tool support, and data handling can vary.',
     requiresApiKey: true,
     apiKeyLabel: 'OpenRouter API key',
     docsUrl: 'https://openrouter.ai/docs/quickstart',
@@ -149,7 +161,9 @@ const PROVIDERS: readonly AIProviderDefinition[] = [
     protocol: 'openai-compatible',
     defaultBaseUrl: 'https://api.groq.com/openai/v1',
     defaultModel: 'openai/gpt-oss-120b',
-    modelSuggestions: ['openai/gpt-oss-120b', 'qwen/qwen3-32b'],
+    modelSuggestions: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'],
+    starterModel: 'openai/gpt-oss-120b',
+    setupHint: 'Free-tier quotas apply. Long Agent turns can exceed the tokens-per-minute limit.',
     requiresApiKey: true,
     apiKeyLabel: 'Groq API key',
     docsUrl: 'https://console.groq.com/docs/overview',
@@ -190,15 +204,37 @@ const PROVIDERS: readonly AIProviderDefinition[] = [
     id: 'ollama',
     label: 'Ollama (local)',
     shortLabel: 'Ollama',
-    description: 'Run a local model without sending workspace prompts to a hosted provider.',
+    description: 'Connect to Ollama and choose a model installed on the extension host.',
     protocol: 'openai-compatible',
     defaultBaseUrl: 'http://localhost:11434/v1',
     defaultModel: 'gpt-oss:20b',
-    modelSuggestions: ['gpt-oss:20b', 'qwen3-coder', 'llama3.2'],
+    modelSuggestions: ['qwen3.5:9b', 'gpt-oss:20b'],
+    setupHint:
+      'Local discovery checks the running Ollama server on the extension host. Use a downloaded model to run inference locally.',
     requiresApiKey: false,
     apiKeyLabel: 'API key (optional)',
     docsUrl: 'https://docs.ollama.com/api/openai-compatibility',
+    installUrl: 'https://ollama.com/download',
     configurableBaseUrl: true,
+  },
+  {
+    id: 'cloudflare',
+    label: 'Cloudflare Workers AI',
+    shortLabel: 'Cloudflare',
+    description: 'Connect Workers AI with your Cloudflare account ID and API token.',
+    protocol: 'openai-compatible',
+    defaultBaseUrl: '',
+    defaultModel: '@cf/zai-org/glm-4.7-flash',
+    modelSuggestions: ['@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-20b'],
+    starterModel: '@cf/zai-org/glm-4.7-flash',
+    setupHint:
+      'Use an API token with Workers AI Read and Edit permissions. Inference uses your account’s daily allocation and billing settings.',
+    requiresAccountId: true,
+    requiresApiKey: true,
+    apiKeyLabel: 'Cloudflare API token',
+    docsUrl: 'https://developers.cloudflare.com/workers-ai/get-started/rest-api/',
+    apiKeyUrl: 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai',
+    configurableBaseUrl: false,
   },
   {
     id: 'openai-compatible',

@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const provider = vi.hoisted(() => vi.fn());
 vi.mock('../core/aiProviderService.js', () => ({ askConfiguredAIProviderForToolAction: provider }));
 vi.mock('vscode', () => ({
-  workspace: { isTrusted: true },
+  workspace: {
+    isTrusted: true,
+    getConfiguration: () => ({ get: (_key: string, fallback: unknown) => fallback }),
+  },
   tasks: undefined,
   debug: undefined,
   lm: { tools: [] },

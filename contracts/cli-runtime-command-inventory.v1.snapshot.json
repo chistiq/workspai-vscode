@@ -119,6 +119,10 @@
           "attributeName": "task"
         },
         {
+          "flags": "--hints <json>",
+          "attributeName": "hints"
+        },
+        {
           "flags": "--project <path>",
           "attributeName": "project"
         },
@@ -133,6 +137,10 @@
         {
           "flags": "--workspace-default",
           "attributeName": "workspaceDefault"
+        },
+        {
+          "flags": "--refresh-if-stale",
+          "attributeName": "refreshIfStale"
         },
         {
           "flags": "--for-agent <agent>",
@@ -331,6 +339,29 @@
         {
           "flags": "--json",
           "attributeName": "json"
+        }
+      ]
+    },
+    {
+      "path": [
+        "agent",
+        "handoff"
+      ],
+      "command": "handoff",
+      "parent": "agent",
+      "registrationKind": "commander",
+      "aliases": [],
+      "description": "Prepare and deliver read-only project context for a trusted host event on stdin",
+      "hidden": false,
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--for-agent <host>",
+          "attributeName": "forAgent"
+        },
+        {
+          "flags": "--project <path>",
+          "attributeName": "project"
         }
       ]
     },
@@ -1947,6 +1978,14 @@
         {
           "flags": "--path <relative-path>",
           "attributeName": "path"
+        },
+        {
+          "flags": "--check <name>",
+          "attributeName": "check"
+        },
+        {
+          "flags": "--observe <mode>",
+          "attributeName": "observe"
         },
         {
           "flags": "--max-bytes <bytes>",

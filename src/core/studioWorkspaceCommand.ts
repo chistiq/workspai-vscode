@@ -4,6 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { resolveStudioScopePath } from './studioScopePath.js';
 import { requireStudioWorkspaceDirectory } from './studioWorkspaceAvailability.js';
+import { studioPathWithin } from './studioInventoryScope.js';
+import { inspectStudioWorkspaceInventory } from './studioWorkspaceInventory.js';
 
 import {
   buildPackageRunnerInvocationEnv,
@@ -56,6 +58,7 @@ export type StudioWorkspaceCommandPlan = {
   effectScopes: StudioWorkspaceCommandEffectScope[];
   observationScopes: StudioWorkspaceCommandEffectScope[];
   allowedApprovalExecutions: StudioWorkspaceCommandApprovalExecution[];
+  workspacePython?: { root: string; projectRoot: string; identity: string };
 };
 
 export type StudioWorkspaceCommandApprovalGrant = {
@@ -568,11 +571,15 @@ export function assertStudioWorkspaceCommandApproval(input: {
   }
 }
 
-export function resolveStudioWorkspaceCommandPlan(input: {
+type StudioWorkspaceCommandPlanInput = {
   workspacePath: string;
   projectPath?: string;
   request: StudioWorkspaceCommandRequest;
-}): StudioWorkspaceCommandPlan {
+};
+
+export function resolveStudioWorkspaceCommandPlan(
+  input: StudioWorkspaceCommandPlanInput
+): StudioWorkspaceCommandPlan {
   const { request } = input;
   if (request.allowSourceChanges !== undefined && typeof request.allowSourceChanges !== 'boolean') {
     throw new Error('Studio workspace command allowSourceChanges must be a boolean.');
@@ -703,6 +710,75 @@ export function resolveStudioWorkspaceCommandPlan(input: {
   };
 }
 
+async function workspacePythonIdentity(root: string, executable: string): Promise<string> {
+  const [directory, target, info] = await Promise.all([
+    fs.promises.realpath(path.dirname(executable)),
+    fs.promises.realpath(executable),
+    fs.promises.stat(executable),
+  ]);
+  if (!studioPathWithin(root, directory) || !info.isFile()) {
+    throw new Error('The workspace Python interpreter is outside its registered environment.');
+  }
+  await fs.promises.access(
+    executable,
+    process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK
+  );
+  return JSON.stringify([directory, target, info.dev, info.ino, info.size, info.mtimeMs]);
+}
+
+export async function resolveStudioWorkspaceCommandExecutionPlan(
+  input: StudioWorkspaceCommandPlanInput
+): Promise<StudioWorkspaceCommandPlan> {
+  const locator = input.request.executable;
+  if (!locator.startsWith('workspace:')) {
+    return resolveStudioWorkspaceCommandPlan(input);
+  }
+  const relative = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
+  if (locator !== `workspace:${relative}`) {
+    throw new Error(
+      'The workspace interpreter must use the exact Workspai Python locator for this host.'
+    );
+  }
+  const projectPath = await fs.promises.realpath(input.projectPath ?? input.workspacePath);
+  const inventory = await inspectStudioWorkspaceInventory(projectPath);
+  if (
+    inventory.management !== 'workspai' ||
+    !inventory.workspace ||
+    !inventory.projects.some((project) => path.relative(projectPath, project.path) === '')
+  ) {
+    throw new Error(
+      'Workspace Python requires an exact project with verified Workspai registration.'
+    );
+  }
+  const root = await fs.promises.realpath(inventory.workspace.path);
+  const executable = path.join(root, relative);
+  const identity = await workspacePythonIdentity(root, executable);
+  const plan = resolveStudioWorkspaceCommandPlan({
+    ...input,
+    projectPath,
+    request: { ...input.request, executable: 'python' },
+  });
+  if (!studioPathWithin(projectPath, await fs.promises.realpath(plan.cwd))) {
+    throw new Error('The workspace Python command cwd resolves outside the selected project.');
+  }
+  return {
+    ...plan,
+    executable,
+    displayCommand: [executable, ...plan.args].map(shellDisplayToken).join(' '),
+    authorizationFingerprint: crypto
+      .createHash('sha256')
+      .update(JSON.stringify([plan.authorizationFingerprint, projectPath, executable, identity]))
+      .digest('hex'),
+    requiresExplicitApproval: true,
+    allowedApprovalExecutions: ['once'],
+    approvalReasons: [
+      ...plan.approvalReasons,
+      'Uses the Python environment owned by the registered workspace. The process runs in the selected project.',
+    ],
+    workspacePython: { root, projectRoot: projectPath, identity },
+  };
+}
+
 function boundedOutput(value: string, maxChars = 24_000): string {
   if (value.length <= maxChars) {
     return value;
@@ -732,6 +808,16 @@ export async function runStudioWorkspaceCommand(
   );
   for (const invocation of discoverPackageRunnerInvocations('npm')) {
     protectedEnvironment = buildPackageRunnerInvocationEnv(invocation, protectedEnvironment);
+  }
+  if (
+    plan.workspacePython &&
+    ((await workspacePythonIdentity(plan.workspacePython.root, plan.executable)) !==
+      plan.workspacePython.identity ||
+      !studioPathWithin(plan.workspacePython.projectRoot, await fs.promises.realpath(plan.cwd)))
+  ) {
+    throw new Error(
+      'The workspace Python interpreter changed. Recheck the environment and request approval again.'
+    );
   }
   const startedAt = new Date();
   const captureDirectory = await fs.promises.mkdtemp(

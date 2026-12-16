@@ -2,6 +2,7 @@ import { corePythonRequirementForKit } from '@workspai-contracts/rapidkitCoreRun
 import { ArrowDown, Check } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { ComposerShell } from './composer/ComposerShell';
+import { openSidebarAIProviderSettings } from './ModelPicker';
 import { ChatSessionBar } from './composer/ChatSessionBar';
 import { CreateTargetSelector, type CreateTarget } from './composer/CreateTargetSelector';
 import { CreateAddDrawer, type CreateDrawerId } from './drawers/CreateAddDrawer';
@@ -39,6 +40,7 @@ interface CreateTabProps {
   onDeleteSession: (sessionId: string) => void;
   models: SidebarModel[];
   modelLoadError?: string | null;
+  externalModelProvider?: boolean;
   selectedModelId: string | null;
   onSelectModel: (id: string | null) => void;
   onRefreshModels?: () => void;
@@ -480,6 +482,7 @@ export function CreateTab(props: CreateTabProps) {
         onCancel={planningActive ? props.onCancelPlanning : undefined}
         models={models}
         modelLoadError={props.modelLoadError}
+        externalModelProvider={props.externalModelProvider}
         selectedModelId={selectedModelId}
         onSelectModel={onSelectModel}
         onRefreshModels={props.onRefreshModels}
@@ -639,6 +642,13 @@ function renderCreateBody(
       return (
         <>
           <p>{message.response}</p>
+          {message.providerIssue ? (
+            <div className="ws-sidebar__inline-actions">
+              <button type="button" className="ws-sidebar__inline" onClick={openSidebarAIProviderSettings}>
+                {message.providerIssue === 'ai-provider-quota' ? 'Model quota reached · Change provider' : 'Set up an AI provider'}
+              </button>
+            </div>
+          ) : null}
           {actionLabel ? (
             <div className="ws-sidebar__inline-actions">
               <button

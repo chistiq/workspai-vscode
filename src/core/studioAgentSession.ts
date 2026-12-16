@@ -4,6 +4,7 @@ import {
   type StudioImplementationPlan,
 } from './studioImplementationPlan.js';
 import { isAIProviderQuotaExhausted } from '../contracts/aiProviderQuota.js';
+import { aiProviderTerminalReason } from './aiProviderConfiguration.js';
 import { parseAttachedImages, type AIImageContent } from './aiImageContent.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -130,12 +131,6 @@ const CLI_REPAIR_MUTATION_TOOL_NAMES = new Set([
   'upgrade-dependency-security',
   'complete-dependency-transaction',
 ]);
-
-function isAiProviderFailure(message: string): boolean {
-  return /(request failed:|ai provider|provider request|fetch failed|network(?: error)?|econn(?:reset|refused)|etimedout|invalid_api_key|incorrect api key|could not reach the (?:configured )?ai provider)/i.test(
-    message
-  );
-}
 
 function durableRepairTransactionState(
   state: string | undefined
@@ -734,6 +729,7 @@ export type StudioAgentSessionOptions = {
   permissionLevel: StudioAgentPermissionLevel;
   workspaceTrusted: boolean;
   requiresVerifiedCompletion?: boolean;
+  requiredSelectedTestId?: string;
   checkpointEvery?: number;
   maxTurns?: number;
   /** Host-controlled child allowance; cannot increase the normal session ceiling. */
@@ -1103,6 +1099,7 @@ export class StudioAgentSession {
       requestId
     );
     let latestObservation: StudioAgentToolResult | undefined;
+    const preparedProjectRoots = new Set<string>();
     let turnsSinceCheckpoint = 0;
     let totalTurns = 0;
     let consecutiveProtocolMisses = 0;
@@ -1345,6 +1342,41 @@ export class StudioAgentSession {
           this.pauseUnverifiedContinuation();
         }
         const deterministicRequiredCausalAction = this.state.pendingRequiredCausalAction;
+        const target = this.state.executionTarget;
+        const routeRoot = target
+          ? 'kind' in target && target.kind === 'project'
+            ? target.workspacePath
+            : undefined
+          : this.options.projectPath;
+        const profile = this.state.executionPolicy?.profile;
+        if (
+          routeRoot &&
+          !preparedProjectRoots.has(routeRoot) &&
+          this.options.workspaceTrusted &&
+          this.state.executionAuthority === 'workspace' &&
+          (profile === 'autonomous-change' || profile === 'implementation-plan') &&
+          this.state.executionPolicy?.workspaceIntent !== 'create-new' &&
+          !deterministicRequiredCausalAction &&
+          this.registry.get('prepare-workspai-task-context') &&
+          userRequest.trim() &&
+          Buffer.byteLength(userRequest.trim(), 'utf8') <= 4096 &&
+          !userRequest.includes('\0')
+        ) {
+          preparedProjectRoots.add(routeRoot);
+          latestObservation = await this.executeTool(
+            {
+              type: 'tool',
+              toolName: 'prepare-workspai-task-context',
+              input: { task: userRequest.trim() },
+              reason: 'Prepare scoped source and verification guidance for the selected project.',
+            },
+            requestId,
+            true
+          );
+          if (this.abortController.signal.aborted) {
+            break;
+          }
+        }
         const modelContextForTurn =
           deterministicSatisfiedGoalVerificationPending ||
           deterministicProducerRefreshPending ||
@@ -1651,6 +1683,55 @@ export class StudioAgentSession {
           });
           if (completion.completed) {
             return completion.session;
+          }
+          if (completion.blocker.kind === 'selected-test') {
+            if (!this.registry.get('rerun-selected-test')) {
+              throw new StudioAgentReviewRequiredError(
+                'Run the selected test directly in Test Explorer. This test controller does not expose a result that Assistant can verify. The workspace changes remain available for review.',
+                'selected-test-result-unavailable'
+              );
+            }
+            if (
+              this.state.events.some(
+                (event) =>
+                  event.requestId === requestId &&
+                  event.type === 'tool.approval.rejected' &&
+                  event.data.toolName === 'rerun-selected-test'
+              )
+            ) {
+              throw new StudioAgentReviewRequiredError(
+                'The selected test was not approved. Review the changes, then retry and approve the selected test to finish verification.',
+                'selected-test-approval-required'
+              );
+            }
+            latestObservation = await this.executeTool(
+              {
+                type: 'tool',
+                toolName: 'rerun-selected-test',
+                input: {},
+                reason:
+                  'Confirm the exact user-selected test against the current source before completing.',
+              },
+              requestId
+            );
+            if (latestObservation.requiresUserDecision) {
+              throw new StudioAgentReviewRequiredError(
+                latestObservation.error ?? 'The selected test still requires approval.',
+                'selected-test-approval-required'
+              );
+            }
+            if (latestObservation.ok) {
+              completion = await this.completeSessionIfAllowed({
+                requestId,
+                summary: action.summary,
+                data: completionData,
+              });
+              if (completion.completed) {
+                return completion.session;
+              }
+            } else {
+              continue;
+            }
           }
           if (
             completion.blocker.kind === 'verification' ||
@@ -2486,12 +2567,11 @@ export class StudioAgentSession {
         return this.snapshot();
       }
       const message = error instanceof Error ? error.message : String(error);
-      const providerTimeout = /AI model request timed out|AI tool request timed out/i.test(message);
-      const providerFailure = isAiProviderFailure(message);
-      const providerQuota = isAIProviderQuotaExhausted(error);
-      const terminalMessage = providerQuota
-        ? 'The AI provider reached its usage quota. Select another model or wait for the quota to reset, then continue this session.'
-        : message;
+      const providerReason = aiProviderTerminalReason(error);
+      const terminalMessage =
+        providerReason === 'ai-provider-quota'
+          ? 'The AI provider reached its usage quota. Select another provider or model, or wait for the quota to reset, then continue this session.'
+          : message;
       const terminalObservationOutput = latestObservation
         ? toolOutputRecord(latestObservation)
         : undefined;
@@ -2512,9 +2592,7 @@ export class StudioAgentSession {
           ...(executionMode === 'ask' || executionMode === 'plan'
             ? { terminalReason: 'question-incomplete' }
             : {}),
-          ...(providerFailure ? { terminalReason: 'ai-provider-unavailable' } : {}),
-          ...(providerTimeout ? { terminalReason: 'ai-provider-timeout' } : {}),
-          ...(providerQuota ? { terminalReason: 'ai-provider-quota' } : {}),
+          ...(providerReason ? { terminalReason: providerReason } : {}),
           ...(missingExecutable ? { missingExecutable } : {}),
           ...(repairTransactionState ? { repairTransactionState } : {}),
           ...(error instanceof StudioAgentReviewRequiredError ||
@@ -2896,7 +2974,8 @@ export class StudioAgentSession {
 
   private async executeTool(
     action: Extract<StudioAgentModelAction, { type: 'tool' }>,
-    requestId: string
+    requestId: string,
+    automaticTaskContext = false
   ): Promise<StudioAgentToolResult> {
     if (action.toolName === 'verify-goal') {
       const maxAttempts = this.options.goalMaxAttempts ?? 5;
@@ -3073,14 +3152,17 @@ export class StudioAgentSession {
       risk: authorization.risk,
       workspaceTrusted: this.options.workspaceTrusted,
     });
-    const permission = exactRequiredAction?.requiresApproval
-      ? {
-          allowed: false,
-          reason:
-            'The fresh CLI remediation contract requires explicit approval for this exact action.',
-          requiresUserConfirmation: true,
-        }
-      : policyPermission;
+    const permission =
+      this.options.workspaceTrusted &&
+      (exactRequiredAction?.requiresApproval || authorization.requiresUserApproval)
+        ? {
+            allowed: false,
+            reason: exactRequiredAction?.requiresApproval
+              ? 'The fresh CLI remediation contract requires explicit approval for this exact action.'
+              : 'This tool requires explicit approval for the exact operation.',
+            requiresUserConfirmation: true,
+          }
+        : policyPermission;
     await this.emit(
       'tool.permission',
       {
@@ -3317,6 +3399,7 @@ export class StudioAgentSession {
         ? { projectPath: authorizationContext.projectPath }
         : {}),
       ...(approval ? { approval } : {}),
+      ...(automaticTaskContext ? { automaticTaskContext } : {}),
       signal: this.abortController.signal,
       reportProgress: async (data) => {
         const durableProgress = durableEventValue(data) as Record<string, unknown>;
@@ -4011,6 +4094,7 @@ export class StudioAgentSession {
           | 'canonical-closure'
           | 'fresh-verification'
           | 'task-ledger'
+          | 'selected-test'
           | 'verification';
         reason: string;
       }
@@ -4066,6 +4150,31 @@ export class StudioAgentSession {
         reason:
           'Completion rejected: canonical verification has not succeeded after the latest source mutation.',
       };
+    }
+    if (this.options.requiredSelectedTestId) {
+      const lastRelevantExecution = [...this.state.events]
+        .reverse()
+        .find(
+          (event) =>
+            (event.type === 'tool.completed' || event.type === 'tool.failed') &&
+            (event.data.changed === true || event.data.toolName === 'rerun-selected-test')
+        );
+      const result = lastRelevantExecution?.data as StudioAgentToolResult | undefined;
+      const selectedTest = toolOutputRecord(result ?? { ok: false })?.selectedTest as
+        | { id?: string; status?: string }
+        | undefined;
+      if (
+        lastRelevantExecution?.requestId !== requestId ||
+        result?.ok !== true ||
+        selectedTest?.id !== this.options.requiredSelectedTestId ||
+        selectedTest.status !== 'passed'
+      ) {
+        return {
+          kind: 'selected-test',
+          reason:
+            'Completion requires a passing result for the exact selected test after the latest recorded source change.',
+        };
+      }
     }
     if (
       isAutonomousWorkspaiAssistantMode(this.executionMode()) &&

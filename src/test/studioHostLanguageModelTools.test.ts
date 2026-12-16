@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockTools, mockInvokeTool } = vi.hoisted(() => ({
+const { mockTools, mockInvokeTool, mockDisabledTools } = vi.hoisted(() => ({
   mockTools: [] as Array<{
     name: string;
     description: string;
@@ -11,6 +11,7 @@ const { mockTools, mockInvokeTool } = vi.hoisted(() => ({
     inputSchema?: Record<string, unknown>;
   }>,
   mockInvokeTool: vi.fn(),
+  mockDisabledTools: [] as string[],
 }));
 
 vi.mock('vscode', () => {
@@ -27,6 +28,7 @@ vi.mock('vscode', () => {
     }
   }
   return {
+    workspace: { getConfiguration: () => ({ get: () => mockDisabledTools }) },
     lm: {
       get tools() {
         return mockTools;
@@ -49,6 +51,24 @@ import { StudioAgentToolRegistry } from '../core/studioAgentToolRegistry.js';
 import { VSCodeStudioAgentSessionStore } from '../core/studioAgentSessionStore.js';
 
 describe('Studio host language-model tools', () => {
+  it('enforces user tool exclusions in discovery and at invocation time', async () => {
+    mockTools.push({ name: 'read.selected', description: '', tags: ['read'] });
+    const adapter = studioHostLanguageModelToolAdapters();
+    expect(listStudioHostLanguageModelTools().map(({ name }) => name)).toContain('read.selected');
+    mockDisabledTools.push('read.selected');
+    try {
+      expect(listStudioHostLanguageModelTools().map(({ name }) => name)).not.toContain(
+        'read.selected'
+      );
+      expect(await adapter.invokeHostTool({ name: 'read.selected' })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('disabled'),
+      });
+      expect(mockInvokeTool).not.toHaveBeenCalled();
+    } finally {
+      mockDisabledTools.length = 0;
+    }
+  });
   it('reports unsupported rich output without exposing bytes or failing an executed tool', async () => {
     mockTools.push({ name: 'read.rich-result', description: '', tags: ['read'] });
     mockInvokeTool.mockResolvedValue({

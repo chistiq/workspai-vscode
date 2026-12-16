@@ -15,6 +15,7 @@ import { studioAssistantIdeCapabilities } from './studioAssistantIdeCapabilities
 import { studioSubagentHistoryTool } from './studioSubagentHistory.js';
 import { studioToolSearchTool } from './studioToolDiscovery.js';
 import { studioWorkspaceAssetTools } from './studioWorkspaceAssets.js';
+import { readWorkspaiSettings, type WorkspaiSettingsSnapshot } from './workspaiSettingsBridge.js';
 
 /** Research has the same read-only capabilities across transports; no recursive delegation. */
 export function registerStudioResearchCapability(input: {
@@ -23,7 +24,9 @@ export function registerStudioResearchCapability(input: {
   host: StudioAgentWorkspaiToolHost;
   token?: vscode.CancellationToken;
   modelId?: string;
+  providerSettings?: WorkspaiSettingsSnapshot;
 }): void {
+  const providerSettings = input.providerSettings ?? readWorkspaiSettings();
   input.registry.register(studioSemanticSearchTool(input.context));
   for (const tool of studioWorkspaceAssetTools(input.context, (id) =>
     input.host.rememberNativeTransaction?.(id)
@@ -47,6 +50,7 @@ export function registerStudioResearchCapability(input: {
           objective,
           token: input.token,
           modelId: input.modelId,
+          providerSettings,
           reviewAnswerDelivery: true,
         }),
       createRegistry: () => {
@@ -80,6 +84,7 @@ export function registerStudioResearchCapability(input: {
           restoredSession,
           token: input.token,
           modelId: input.modelId,
+          providerSettings,
           reviewAnswerDelivery: true,
         }),
     });
@@ -93,6 +98,7 @@ export function registerStudioResearchCapability(input: {
             objective,
             token: input.token,
             modelId: input.modelId,
+            providerSettings,
             reviewAnswerDelivery: true,
           }),
       })

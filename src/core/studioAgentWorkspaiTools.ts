@@ -5,13 +5,15 @@ import { inspectStudioWorkspaceInventory } from './studioWorkspaceInventory.js';
 import { searchStudioPublicWeb } from './studioPublicWebSearch.js';
 import { buildStudioCliCatalog, buildStudioWorkspaiArchitecture } from './studioCliKnowledge.js';
 import { buildStudioWorkspaiKnowledge } from './studioWorkspaiKnowledge.js';
-import type {
-  StudioGraphReadRequest,
-  StudioLifecyclePlanRequest,
-  StudioTaskContextRequest,
+import {
+  STUDIO_LIFECYCLE_CHECK_NAME,
+  type StudioGraphReadRequest,
+  type StudioLifecyclePlanRequest,
+  type StudioTaskContextRequest,
 } from './studioWorkspaceIntelligenceReads.js';
 import { studioWorkspaceImageTool } from './studioWorkspaceImage.js';
 import { studioAgentInstructionsTool } from './studioAgentInstructions.js';
+import { assistantSkillTools } from './assistantSkills.js';
 import { readStudioWorkspaiEvidence, studioProjectDocsTool } from './studioProjectReadTools.js';
 
 import type { FilePatch } from './patchApplyEngine.js';
@@ -28,7 +30,7 @@ import {
   type WorkspaiAssistantMode,
 } from './assistantModeContract.js';
 import {
-  resolveStudioWorkspaceCommandPlan,
+  resolveStudioWorkspaceCommandExecutionPlan,
   type StudioWorkspaceCommandRequest,
 } from './studioWorkspaceCommand.js';
 import type {
@@ -117,6 +119,64 @@ async function approvedGraphWorkspace(raw: unknown, context: StudioAgentToolCont
     throw new Error('Canonical workspace access requires approval for this exact read.');
   }
   return read?.workspace;
+}
+
+async function taskContextGraphAccess(
+  raw: unknown,
+  context: Pick<StudioAgentToolContext, 'workspacePath' | 'projectPath'>,
+  canRefresh: boolean
+) {
+  const value = asRecord(raw);
+  if (value.refreshIfStale !== undefined && typeof value.refreshIfStale !== 'boolean') {
+    throw new Error('Task route refreshIfStale must be a boolean.');
+  }
+  if (value.refreshIfStale !== true) {
+    return scopedGraphReadApproval(raw, context);
+  }
+  if (!canRefresh) {
+    throw new Error(
+      'Refreshing Graph writes workspace metadata. Switch to Agent and approve the refresh, or continue with live source.'
+    );
+  }
+  const selected = await resolveStudioReadProject({
+    ...context,
+    project: value.project as string | undefined,
+  });
+  if (!selected.projectPath) {
+    throw new Error('Select an exact project before requesting a Graph refresh.');
+  }
+  const canonicalWorkspace = value.canonicalWorkspace ?? selected.inventory.workspace?.path;
+  const access = await scopedGraphReadApproval({ ...value, canonicalWorkspace }, context);
+  if (!access) {
+    throw new Error('Select the project’s registered workspace before requesting a Graph refresh.');
+  }
+  const inventory = await inspectStudioWorkspaceInventory(access.workspace);
+  const source = selected.projectPath;
+  if (
+    inventory.management !== 'workspai' ||
+    !inventory.workspace ||
+    path.relative(inventory.workspace.path, access.workspace) !== '' ||
+    !inventory.projects.some((project) => path.relative(source, project.path) === '')
+  ) {
+    throw new Error('The requested workspace has no verified registration for this project.');
+  }
+  return {
+    ...access,
+    approval: {
+      ...access.approval,
+      title: 'Refresh stale project Graph evidence?',
+      summary:
+        'Workspai may write generated intelligence metadata for this project and retry the task route.',
+      displayCommand: JSON.stringify({
+        workspace: access.workspace,
+        project: source,
+        option: '--refresh-if-stale',
+      }),
+      reasons: [
+        'This is a one-time approval for generated workspace metadata in the registered project scope.',
+      ],
+    },
+  };
 }
 
 export type StudioAgentSearchMatch = {
@@ -417,6 +477,9 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
 
   register(studioWorkspaceImageTool);
   register(studioAgentInstructionsTool);
+  if (!input.externalResearch) {
+    assistantSkillTools().forEach((tool) => register(tool));
+  }
   register(studioProjectDocsTool);
   register(studioCodeContextTool(input.host));
 
@@ -972,7 +1035,10 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
       name: 'prepare-workspai-task-context',
       title: 'Prepare task context',
       description:
-        'Read a compact task route early for a concrete project change. Follow its scoped source, Graph and manifest-backed check suggestions. Pass a known project-relative path when available. Choose full only for additional grounding or Skill details. From a workspace chat pass the exact project identity from inspect-workspace. This read does not change execution scope or grant permission.',
+        'Read a compact route for a concrete project change. Pass a known project-relative path and exact project identity when needed. Use full only for additional grounding.' +
+        (mode.canMutateWorkspace
+          ? ' Set refreshIfStale once when the route recommends a refresh and Graph is essential. Refresh needs approval to write generated workspace metadata.'
+          : ''),
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -983,6 +1049,15 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
           limit: { type: 'integer', minimum: 1, maximum: 12 },
           view: { type: 'string', enum: ['route', 'full'] },
           maxBytes: { type: 'integer', minimum: 1024, maximum: 24576 },
+          ...(mode.canMutateWorkspace
+            ? {
+                refreshIfStale: {
+                  type: 'boolean',
+                  description:
+                    'Retry the same route when Graph evidence is stale and essential. Requires one-time project-scoped approval.',
+                },
+              }
+            : {}),
           canonicalWorkspace: {
             type: 'string',
             maxLength: 2000,
@@ -995,7 +1070,7 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
       activity: 'inspect',
       risk: 'read',
       async authorize(raw, context) {
-        const read = await scopedGraphReadApproval(raw, context);
+        const read = await taskContextGraphAccess(raw, context, mode.canMutateWorkspace);
         return read ? { risk: 'invasive', approval: read.approval } : { risk: 'read' };
       },
       async execute(raw, context) {
@@ -1012,7 +1087,12 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
         if (value.project !== undefined && typeof value.project !== 'string') {
           throw new Error('Project must use an exact identity returned by inspect-workspace.');
         }
-        const approvedWorkspacePath = await approvedGraphWorkspace(raw, context);
+        const access = await taskContextGraphAccess(raw, context, mode.canMutateWorkspace);
+        if (access && access.approval.fingerprint !== context.approval?.fingerprint) {
+          throw new Error(
+            'Canonical workspace access requires approval for this exact task route.'
+          );
+        }
         return input.host.prepareTaskContext!({
           task: value.task,
           ...(value.path !== undefined ? { path: value.path as string } : {}),
@@ -1021,7 +1101,9 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
             ? { view: value.view as StudioTaskContextRequest['view'] }
             : {}),
           ...(value.maxBytes !== undefined ? { maxBytes: value.maxBytes as number } : {}),
-          ...(approvedWorkspacePath ? { approvedWorkspacePath } : {}),
+          ...(access ? { approvedWorkspacePath: access.workspace } : {}),
+          ...(value.refreshIfStale === true ? { refreshIfStale: true } : {}),
+          ...(context.automaticTaskContext ? { automatic: true } : {}),
           workspacePath: context.workspacePath,
           ...optionalScope(context),
           ...(value.project !== undefined ? { project: value.project as string } : {}),
@@ -1035,13 +1117,20 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
       name: 'plan-project-lifecycle',
       title: 'Plan closest project checks',
       description:
-        'Read the manifest-backed checks for an existing project-relative source or test path. Use when a new path needs a different check or the route asks for lifecycle.select. Run approved checks separately.',
+        'Read manifest-backed checks for an existing project-relative path. Pass exact check selectors from lifecycle.select or the user request. Use the resulting cwd and structured arguments when running checks separately.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
         required: ['path'],
         properties: {
           path: { type: 'string', minLength: 1, maxLength: 2000 },
+          checks: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 3,
+            uniqueItems: true,
+            items: { type: 'string', pattern: STUDIO_LIFECYCLE_CHECK_NAME },
+          },
           project: { type: 'string', minLength: 1, maxLength: 2000 },
         },
       },
@@ -1054,6 +1143,7 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
         }
         return input.host.planProjectLifecycle!({
           path: value.path,
+          ...(value.checks !== undefined ? { checks: value.checks as string[] } : {}),
           workspacePath: context.workspacePath,
           ...optionalScope(context),
           ...(value.project !== undefined ? { project: value.project as string } : {}),
@@ -2201,7 +2291,12 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
       required: ['executable', 'args', 'purpose'],
       additionalProperties: false,
       properties: {
-        executable: { type: 'string', minLength: 1 },
+        executable: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Project executable, or the exact workspace Python locator reported by scoped lifecycle discovery. Workspace Python requires approval for each run.',
+        },
         args: {
           type: 'array',
           maxItems: 100,
@@ -2211,7 +2306,8 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
         },
         cwd: {
           type: 'string',
-          description: 'Workspace-relative working directory. Defaults to the workspace root.',
+          description:
+            'Working directory relative to the selected project, or workspace when scoped to the workspace. Defaults to that root.',
         },
         purpose: {
           type: 'string',
@@ -2234,7 +2330,7 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
         projectPath: context.projectPath,
         request,
       });
-      const plan = resolveStudioWorkspaceCommandPlan({
+      const plan = await resolveStudioWorkspaceCommandExecutionPlan({
         workspacePath: context.workspacePath,
         projectPath: context.projectPath,
         request,
@@ -2247,12 +2343,14 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
         approval: {
           fingerprint: plan.authorizationFingerprint,
           title: 'Approve exact workspace command',
-          summary: plan.unclassifiedCommand
-            ? 'The model proposes a repository-specific executable whose non-source behavior cannot be inferred from a built-in command family.'
-            : 'The model proposes a project-scoped command that may modify source, repository metadata, dependency state, or an external system.',
+          summary: plan.workspacePython
+            ? 'Run the registered workspace Python interpreter from the selected project directory.'
+            : plan.unclassifiedCommand
+              ? 'The model proposes a repository-specific executable whose non-source behavior cannot be inferred from a built-in command family.'
+              : 'The model proposes a project-scoped command that may modify source, repository metadata, dependency state, or an external system.',
           displayCommand: plan.displayCommand,
           cwd: plan.cwd,
-          scope: context.projectPath ? 'project' : 'workspace',
+          scope: context.projectPath || plan.workspacePython ? 'project' : 'workspace',
           reasons: plan.approvalReasons,
           execution: 'once',
           allowedExecutions: plan.allowedApprovalExecutions,

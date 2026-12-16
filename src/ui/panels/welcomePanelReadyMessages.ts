@@ -11,6 +11,14 @@ export type DashboardSection =
   | 'console'
   | 'catalog';
 
+export type DashboardDestination = DashboardSection | 'settings';
+
+export function dashboardDestinationMessage(destination: DashboardDestination) {
+  return destination === 'settings'
+    ? { view: 'settings' }
+    : { view: 'dashboard', dashboardSection: destination };
+}
+
 export type WorkspaceShareDashboardPayload = {
   summary: {
     sourceFile: string;
@@ -41,7 +49,7 @@ export type ReadyMessageHost = {
   takePendingModuleModal: () => ModuleData | null;
   takePendingWorkspaceShareDashboardOpen: () => WorkspaceShareDashboardPayload | null;
   takePendingSetupTabOpen: () => boolean;
-  takePendingDashboardSectionOpen: () => DashboardSection | null;
+  takePendingDashboardSectionOpen: () => DashboardDestination | null;
 };
 
 export function isReadyWebviewCommand(command: string): boolean {
@@ -82,10 +90,7 @@ function flushPendingQueuedModals(host: ReadyMessageHost): void {
 
   const section = host.takePendingDashboardSectionOpen();
   if (section) {
-    host.postWebviewMessage('setActiveView', {
-      view: 'dashboard',
-      dashboardSection: section,
-    });
+    host.postWebviewMessage('setActiveView', dashboardDestinationMessage(section));
   }
 }
 

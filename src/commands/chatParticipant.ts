@@ -10,6 +10,8 @@
  */
 
 import * as vscode from 'vscode';
+import path from 'node:path';
+import { resolveOpenedAssistantWorktree } from '../core/assistantGitWorktrees.js';
 import { runNativeAssistantQuestion } from '../core/nativeAssistantQuestion.js';
 import type { AIConversationHistoryEntry } from '../core/aiService';
 import { resolvePreferredAIModalContext } from '../core/aiContextResolver';
@@ -160,8 +162,14 @@ async function handleWorkspaiRequest(
       );
       return { metadata: { command: 'repair', trusted: false } };
     }
-    const ctx = await resolvePreferredAIModalContext();
     try {
+      const worktree = await resolveOpenedAssistantWorktree(
+        extensionContext,
+        vscode.workspace.workspaceFolders
+      );
+      const ctx = worktree
+        ? { type: 'workspace' as const, name: path.basename(worktree), workspaceRootPath: worktree }
+        : await resolvePreferredAIModalContext();
       const repair = await runNativeChatRepair({
         prompt: request.prompt,
         context: ctx,
@@ -192,13 +200,27 @@ async function handleWorkspaiRequest(
       );
       return { metadata: { command: 'goal', operation: 'list' } };
     }
-    const selectedProject = await vscode.commands.executeCommand<{ path?: string }>(
-      'workspai.getSelectedProject'
-    );
-    const selectedWorkspace = await vscode.commands.executeCommand<{ path?: string }>(
-      'workspai.getSelectedWorkspace'
-    );
-    const cwd = selectedProject?.path || selectedWorkspace?.path;
+    let worktree: string | undefined;
+    try {
+      worktree = await resolveOpenedAssistantWorktree(
+        extensionContext,
+        vscode.workspace.workspaceFolders
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      stream.markdown(message);
+      return { metadata: { command: 'goal', error: message } };
+    }
+    let cwd = worktree;
+    if (!cwd) {
+      const selectedProject = await vscode.commands.executeCommand<{ path?: string }>(
+        'workspai.getSelectedProject'
+      );
+      const selectedWorkspace = await vscode.commands.executeCommand<{ path?: string }>(
+        'workspai.getSelectedWorkspace'
+      );
+      cwd = selectedProject?.path || selectedWorkspace?.path;
+    }
     if (!cwd) {
       stream.markdown('Select a Workspai project or workspace before planning a governed Goal.');
       return { metadata: { command: 'goal', error: 'missing-workspace' } };
@@ -206,7 +228,7 @@ async function handleWorkspaiRequest(
     stream.progress('Binding intent to the canonical Model and proof-backed Graph…');
     const result = await runGoalCommand({
       workspacePath: cwd,
-      args: [intent, '--for-agent', 'generic'],
+      args: [intent, '--for-agent', 'generic', ...(worktree ? ['--workspace', worktree] : [])],
       label: 'Chat Goal Plan',
     });
     if (!result.ok) {
@@ -253,11 +275,18 @@ async function handleWorkspaiRequest(
   if (!extensionContext) {
     throw new Error('The Assistant extension context is unavailable.');
   }
-  const ctx = await resolvePreferredAIModalContext();
   try {
+    const worktree = await resolveOpenedAssistantWorktree(
+      extensionContext,
+      vscode.workspace.workspaceFolders
+    );
+    const ctx = worktree
+      ? { type: 'workspace' as const, name: path.basename(worktree), workspaceRootPath: worktree }
+      : await resolvePreferredAIModalContext();
     const result = await runNativeAssistantQuestion({
       context: extensionContext,
       scope: ctx,
+      fixedWorktree: Boolean(worktree),
       task: question,
       history: extractHistory(chatContext),
       previousSessionId: previousQuestionSession(chatContext),

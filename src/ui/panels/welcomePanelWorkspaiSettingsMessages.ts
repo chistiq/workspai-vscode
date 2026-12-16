@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
+import { handleLocalModelMessage, LOCAL_MODEL_COMMANDS } from './localModelMessages.js';
 
 import {
   clearCustomAIAPIKey,
   getAIProviderStatus,
+  hasSavedAIProviderAPIKey,
   runConfiguredAIProviderHealthCheck,
   setCustomAIAPIKey,
 } from '../../core/aiProviderService';
@@ -12,6 +14,12 @@ import {
   listAIProviderDefinitions,
 } from '../../core/aiProviderCatalog';
 import { AIProviderConfigurationError } from '../../core/aiProviderConfiguration';
+import { discoverOllamaModels } from '../../core/ollamaModelDiscovery';
+import {
+  connectOpenRouterInBrowser,
+  OPENROUTER_RETURN_PATH,
+  type OpenRouterBrowserSignInStatus,
+} from '../../core/openRouterBrowserSignIn.js';
 import {
   openWorkspaiExtensionSettings,
   readWorkspaiSettings,
@@ -28,6 +36,7 @@ export type WorkspaiSettingsMessageHost = {
 };
 
 const WORKSPAI_SETTINGS_COMMANDS = new Set([
+  ...LOCAL_MODEL_COMMANDS,
   'requestWorkspaiSettings',
   'setPreferredModel',
   'setThemeMode',
@@ -36,13 +45,24 @@ const WORKSPAI_SETTINGS_COMMANDS = new Set([
   'setCustomAIAPIKey',
   'clearCustomAIAPIKey',
   'testAIProvider',
+  'discoverOllamaModels',
   'openAIProviderLink',
+  'connectOpenRouterInBrowser',
+  'cancelOpenRouterBrowserSignIn',
   'openWorkspaiExtensionSettings',
   'aiGetModels',
 ]);
 
 export function isWorkspaiSettingsWebviewCommand(command: string): boolean {
   return WORKSPAI_SETTINGS_COMMANDS.has(command);
+}
+
+async function openAIProviderLink(url: string): Promise<boolean> {
+  try {
+    return await vscode.env.openExternal(vscode.Uri.parse(url));
+  } catch {
+    return false;
+  }
 }
 
 async function dispatchWorkspaiSettingsWebviewMessage(
@@ -52,6 +72,10 @@ async function dispatchWorkspaiSettingsWebviewMessage(
 ): Promise<boolean> {
   if (!isWorkspaiSettingsWebviewCommand(command)) {
     return false;
+  }
+
+  if (command === 'runLocalModelOperation' || command === 'cancelLocalModelOperation') {
+    return handleLocalModelMessage(host, command, data);
   }
 
   switch (command) {
@@ -71,9 +95,33 @@ async function dispatchWorkspaiSettingsWebviewMessage(
       return true;
     }
     case 'setAIProvider': {
-      const provider = typeof data?.provider === 'string' ? data.provider : 'vscode-lm';
-      await setWorkspaiAIProvider(provider);
+      const provider = data?.provider;
+      if (!isAIProviderKind(provider)) {
+        throw new AIProviderConfigurationError('Unknown AI provider.');
+      }
+      const definition = getAIProviderDefinition(provider);
+      const switching = readWorkspaiSettings().aiProvider !== provider;
+      const needsKey =
+        switching &&
+        definition.requiresApiKey &&
+        !(await hasSavedAIProviderAPIKey(host.context, provider));
+      const settings = await setWorkspaiAIProvider(provider, { preferStarterModel: needsKey });
+      if (switching) {
+        stopOpenRouterBrowserSignIn(host.context);
+      }
+      if (provider === 'openrouter' && needsKey) {
+        startOpenRouterBrowserSignIn(host);
+      }
       await host.sendWorkspaiSettings();
+      const needsAccount = switching && definition.requiresAccountId && !settings.customAIBaseUrl;
+      if (
+        provider !== 'openrouter' &&
+        (needsKey || needsAccount) &&
+        definition.apiKeyUrl &&
+        !(await openAIProviderLink(definition.apiKeyUrl))
+      ) {
+        host.postWebviewMessage('aiProviderBrowserUnavailable', { provider });
+      }
       return true;
     }
     case 'setCustomAIConfig': {
@@ -81,6 +129,7 @@ async function dispatchWorkspaiSettingsWebviewMessage(
         ...(typeof data?.provider === 'string' ? { provider: data.provider } : {}),
         baseUrl: typeof data?.baseUrl === 'string' ? data.baseUrl : undefined,
         model: typeof data?.model === 'string' ? data.model : undefined,
+        accountId: typeof data?.accountId === 'string' ? data.accountId : undefined,
       });
       await host.sendWorkspaiSettings();
       return true;
@@ -89,6 +138,9 @@ async function dispatchWorkspaiSettingsWebviewMessage(
       const apiKey = typeof data?.apiKey === 'string' ? data.apiKey : '';
       if (!apiKey.trim()) {
         throw new AIProviderConfigurationError('Enter an API key to save.');
+      }
+      if ((data?.provider ?? readWorkspaiSettings().aiProvider) === 'openrouter') {
+        stopOpenRouterBrowserSignIn(host.context);
       }
       await setCustomAIAPIKey(
         host.context,
@@ -99,40 +151,80 @@ async function dispatchWorkspaiSettingsWebviewMessage(
       return true;
     }
     case 'clearCustomAIAPIKey':
+      if ((data?.provider ?? readWorkspaiSettings().aiProvider) === 'openrouter') {
+        stopOpenRouterBrowserSignIn(host.context);
+      }
       await clearCustomAIAPIKey(
         host.context,
         typeof data?.provider === 'string' ? data.provider : undefined
       );
       await host.sendWorkspaiSettings();
       return true;
+    case 'connectOpenRouterInBrowser':
+      if (readWorkspaiSettings().aiProvider !== 'openrouter') {
+        throw new AIProviderConfigurationError(
+          'Select OpenRouter before starting browser sign-in.'
+        );
+      }
+      if (!(await hasSavedAIProviderAPIKey(host.context, 'openrouter'))) {
+        await setWorkspaiAIProvider('openrouter', { preferStarterModel: true });
+      }
+      startOpenRouterBrowserSignIn(host);
+      await host.sendWorkspaiSettings();
+      return true;
+    case 'cancelOpenRouterBrowserSignIn':
+      openRouterBrowserSignIns.get(host.context)?.controller.abort();
+      return true;
     case 'testAIProvider': {
-      const settings = readWorkspaiSettings();
-      if (data?.provider && data.provider !== settings.aiProvider) {
-        throw new AIProviderConfigurationError(
-          'Provider selection changed. Refresh settings before testing.'
-        );
-      }
-      if (
-        (typeof data?.baseUrl === 'string' && data.baseUrl !== settings.customAIBaseUrl) ||
-        (typeof data?.model === 'string' && data.model !== settings.customAIModel) ||
-        (typeof data?.preferredModel === 'string' &&
-          data.preferredModel !== settings.preferredModel)
-      ) {
-        throw new AIProviderConfigurationError(
-          'Provider configuration changed. Refresh settings before testing.'
-        );
-      }
+      const settings = await enqueueProviderSettings(host.context, async () => {
+        const snapshot = readWorkspaiSettings();
+        if (data?.provider && data.provider !== snapshot.aiProvider) {
+          throw new AIProviderConfigurationError(
+            'Provider selection changed. Refresh settings before testing.'
+          );
+        }
+        if (
+          (typeof data?.baseUrl === 'string' && data.baseUrl !== snapshot.customAIBaseUrl) ||
+          (typeof data?.model === 'string' && data.model !== snapshot.customAIModel) ||
+          (typeof data?.preferredModel === 'string' &&
+            data.preferredModel !== snapshot.preferredModel)
+        ) {
+          throw new AIProviderConfigurationError(
+            'Provider configuration changed. Refresh settings before testing.'
+          );
+        }
+        return snapshot;
+      });
       const result = await runConfiguredAIProviderHealthCheck(host.context, undefined, settings);
       host.postWebviewMessage('aiProviderHealthCheck', { ...result, requestId: data?.requestId });
       await host.sendWorkspaiSettings();
       return true;
     }
+    case 'discoverOllamaModels': {
+      const settings = readWorkspaiSettings();
+      const result =
+        settings.aiProvider === 'ollama' && settings.customAIBaseUrl === data?.baseUrl
+          ? await discoverOllamaModels(settings.customAIBaseUrl)
+          : {
+              status: 'unavailable',
+              reason: 'The Ollama endpoint changed. Refresh settings and try again.',
+            };
+      host.postWebviewMessage('ollamaModelsDiscovered', { ...result, requestId: data?.requestId });
+      return true;
+    }
     case 'openAIProviderLink': {
+      if (!isAIProviderKind(data?.provider)) {
+        return true;
+      }
       const provider = getAIProviderDefinition(data?.provider);
-      const destination = data?.destination === 'api-key' ? 'api-key' : 'docs';
-      const url = destination === 'api-key' ? provider.apiKeyUrl : provider.docsUrl;
-      if (url) {
-        await vscode.env.openExternal(vscode.Uri.parse(url));
+      const url =
+        data?.destination === 'api-key'
+          ? provider.apiKeyUrl
+          : data?.destination === 'install'
+            ? provider.installUrl
+            : provider.docsUrl;
+      if (url && !(await openAIProviderLink(url))) {
+        host.postWebviewMessage('aiProviderBrowserUnavailable', { provider: provider.id });
       }
       return true;
     }
@@ -154,22 +246,104 @@ async function dispatchWorkspaiSettingsWebviewMessage(
   }
 }
 
-const providerMutationCommands = new Set([
+const providerResultCommands = new Set([
   'setPreferredModel',
   'setAIProvider',
   'setCustomAIConfig',
   'setCustomAIAPIKey',
   'clearCustomAIAPIKey',
   'testAIProvider',
+  'connectOpenRouterInBrowser',
+  'cancelOpenRouterBrowserSignIn',
 ]);
 const settingsLanes = new WeakMap<vscode.ExtensionContext, Promise<unknown>>();
+
+type OpenRouterSignIn = {
+  controller: AbortController;
+  state: OpenRouterBrowserSignInStatus;
+};
+const openRouterBrowserSignIns = new WeakMap<vscode.ExtensionContext, OpenRouterSignIn>();
+
+export function stopOpenRouterBrowserSignIn(context: vscode.ExtensionContext) {
+  const attempt = openRouterBrowserSignIns.get(context);
+  openRouterBrowserSignIns.delete(context);
+  attempt?.controller.abort();
+}
+
+export function canReturnToOpenRouterSettings(context: vscode.ExtensionContext, uri: vscode.Uri) {
+  return (
+    uri.path === OPENROUTER_RETURN_PATH &&
+    !uri.query &&
+    !uri.fragment &&
+    openRouterBrowserSignIns.get(context)?.state.status === 'connected'
+  );
+}
+
+function enqueueProviderSettings<T>(context: vscode.ExtensionContext, operation: () => Promise<T>) {
+  const previous = settingsLanes.get(context) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+  settingsLanes.set(context, next);
+  return next.finally(() => {
+    if (settingsLanes.get(context) === next) {
+      settingsLanes.delete(context);
+    }
+  });
+}
+
+function startOpenRouterBrowserSignIn(host: WorkspaiSettingsMessageHost) {
+  const { context } = host;
+  if (openRouterBrowserSignIns.get(context)?.state.status === 'pending') {
+    return;
+  }
+  const attempt: OpenRouterSignIn = {
+    controller: new AbortController(),
+    state: { status: 'pending' },
+  };
+  openRouterBrowserSignIns.set(context, attempt);
+  const returnUri = vscode.Uri.from({
+    scheme: vscode.env.uriScheme,
+    authority: context.extension.id,
+    path: OPENROUTER_RETURN_PATH,
+  });
+  void connectOpenRouterInBrowser({
+    signal: attempt.controller.signal,
+    editorUri: returnUri.toString(),
+    externalCallback: async (url) =>
+      (await vscode.env.asExternalUri(vscode.Uri.parse(url.href))).toString(),
+    openBrowser: openAIProviderLink,
+    acceptKey: (key) =>
+      enqueueProviderSettings(context, async () => {
+        if (
+          attempt.controller.signal.aborted ||
+          openRouterBrowserSignIns.get(context) !== attempt ||
+          readWorkspaiSettings().aiProvider !== 'openrouter'
+        ) {
+          return false;
+        }
+        await setCustomAIAPIKey(context, key, 'openrouter');
+        attempt.state = { status: 'connected' };
+        return true;
+      }),
+  })
+    .then(async (state) => {
+      if (openRouterBrowserSignIns.get(context) === attempt) {
+        if (attempt.state.status !== 'connected') {
+          attempt.state = state;
+        }
+        await host.sendWorkspaiSettings();
+      }
+    })
+    .catch(() => {
+      // The Settings panel may close while a browser connection is completing.
+    });
+}
 
 export async function tryDispatchWorkspaiSettingsWebviewMessage(
   host: WorkspaiSettingsMessageHost,
   command: string,
   data?: Record<string, unknown>
 ): Promise<boolean> {
-  if (!providerMutationCommands.has(command)) {
+  if (!providerResultCommands.has(command)) {
     return dispatchWorkspaiSettingsWebviewMessage(host, command, data);
   }
   const run = async () => {
@@ -197,7 +371,12 @@ export async function tryDispatchWorkspaiSettingsWebviewMessage(
         command,
         ok: true,
         message:
-          command === 'testAIProvider' ? 'Provider test finished.' : 'Provider settings saved.',
+          command === 'testAIProvider'
+            ? 'Provider test finished.'
+            : command === 'connectOpenRouterInBrowser' ||
+                command === 'cancelOpenRouterBrowserSignIn'
+              ? ''
+              : 'Provider settings saved.',
         ...(healthCheck ? { healthCheck } : {}),
       });
     } catch (error) {
@@ -214,16 +393,7 @@ export async function tryDispatchWorkspaiSettingsWebviewMessage(
     }
     return true;
   };
-  const previous = settingsLanes.get(host.context) ?? Promise.resolve();
-  const next = previous.catch(() => undefined).then(run);
-  settingsLanes.set(host.context, next);
-  try {
-    return await next;
-  } finally {
-    if (settingsLanes.get(host.context) === next) {
-      settingsLanes.delete(host.context);
-    }
-  }
+  return command === 'testAIProvider' ? run() : enqueueProviderSettings(host.context, run);
 }
 
 export async function buildWorkspaiSettingsPayload(
@@ -246,7 +416,7 @@ export async function buildWorkspaiSettingsPayload(
   if (settings.aiProvider === 'vscode-lm' && models.length === 0) {
     aiProviderStatus.ready = false;
     aiProviderStatus.reason =
-      'No available VS Code language models. Enable a model provider and refresh.';
+      'No available VS Code language models. Choose another provider here, or enable a VS Code model and refresh.';
   }
 
   return {
@@ -255,6 +425,11 @@ export async function buildWorkspaiSettingsPayload(
     aiProvider: settings.aiProvider,
     customAIBaseUrl: settings.customAIBaseUrl,
     customAIModel: settings.customAIModel,
+    cloudflareAccountId: settings.cloudflareAccountId,
+    openRouterBrowserSignIn:
+      settings.aiProvider === 'openrouter'
+        ? openRouterBrowserSignIns.get(context)?.state
+        : undefined,
     themeMode: settings.themeMode,
     aiProviderStatus,
     aiProviderCatalog: listAIProviderDefinitions(),

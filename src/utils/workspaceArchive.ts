@@ -4,7 +4,15 @@ import * as http from 'http';
 import * as https from 'https';
 import * as os from 'os';
 import * as path from 'path';
+import { pipeline } from 'node:stream/promises';
+import * as archiver from 'archiver';
 import AdmZip from 'adm-zip';
+
+// Archiver 8 switched to named classes. The published declaration still
+// describes v7's factory, but the streaming archive methods are compatible.
+const { ZipArchive } = archiver as unknown as {
+  ZipArchive: new (options?: archiver.ArchiverOptions) => archiver.Archiver;
+};
 
 export const WORKSPACE_ARCHIVE_MANIFEST_PATH = '.workspai/archive-manifest.json';
 export const LEGACY_WORKSPACE_ARCHIVE_MANIFEST_PATH = '.rapidkit/archive-manifest.json';
@@ -315,6 +323,9 @@ export async function downloadWorkspaceArchiveToTemp(input: {
 
 export function shouldExcludeWorkspaceArchivePath(relativePath: string): boolean {
   const normalized = toArchivePath(relativePath);
+  if (WORKSPACE_ARCHIVE_MANIFEST_PATHS.some((file) => file === normalized)) {
+    return true;
+  }
   const segments = normalized.split('/').filter(Boolean);
   if (segments.some((segment) => EXCLUDED_SEGMENTS.has(segment))) {
     return true;
@@ -334,19 +345,28 @@ export function shouldExcludeWorkspaceArchivePath(relativePath: string): boolean
 async function walkWorkspaceFiles(
   workspacePath: string,
   currentPath: string,
-  files: WorkspaceArchiveManifest['files']
+  files: WorkspaceArchiveManifest['files'],
+  options: {
+    exclude?: (relativePath: string) => boolean;
+    onDirectory?: (relativePath: string) => void;
+  }
 ): Promise<void> {
   const entries = await fs.readdir(currentPath, { withFileTypes: true });
 
   for (const entry of entries) {
     const fullPath = path.join(currentPath, entry.name);
     const relativePath = toArchivePath(path.relative(workspacePath, fullPath));
-    if (!relativePath || shouldExcludeWorkspaceArchivePath(relativePath)) {
+    if (
+      !relativePath ||
+      shouldExcludeWorkspaceArchivePath(relativePath) ||
+      options.exclude?.(relativePath)
+    ) {
       continue;
     }
 
     if (entry.isDirectory()) {
-      await walkWorkspaceFiles(workspacePath, fullPath, files);
+      options.onDirectory?.(relativePath);
+      await walkWorkspaceFiles(workspacePath, fullPath, files, options);
       continue;
     }
 
@@ -354,11 +374,16 @@ async function walkWorkspaceFiles(
       continue;
     }
 
-    const data = await fs.readFile(fullPath);
+    const hash = crypto.createHash('sha256');
+    let size = 0;
+    for await (const chunk of fs.createReadStream(fullPath)) {
+      hash.update(chunk);
+      size += chunk.length;
+    }
     files.push({
       path: relativePath,
-      size: data.length,
-      sha256: sha256(data),
+      size,
+      sha256: hash.digest('hex'),
     });
   }
 }
@@ -367,9 +392,11 @@ export async function buildWorkspaceArchiveManifest(input: {
   workspacePath: string;
   workspaceName: string;
   exportedAt?: string;
+  exclude?: (relativePath: string) => boolean;
+  onDirectory?: (relativePath: string) => void;
 }): Promise<WorkspaceArchiveManifest> {
   const files: WorkspaceArchiveManifest['files'] = [];
-  await walkWorkspaceFiles(input.workspacePath, input.workspacePath, files);
+  await walkWorkspaceFiles(input.workspacePath, input.workspacePath, files, input);
 
   return {
     version: 1,
@@ -395,6 +422,50 @@ export async function buildWorkspaceArchiveManifest(input: {
     },
     files: files.sort((a, b) => a.path.localeCompare(b.path)),
   };
+}
+
+export async function writeWorkspaceArchive(input: {
+  workspacePath: string;
+  workspaceName: string;
+  archivePath: string;
+}): Promise<WorkspaceArchiveManifest> {
+  const workspacePath = await fs.realpath(input.workspacePath);
+  const parent = await fs.realpath(path.dirname(input.archivePath));
+  const destination = path.join(parent, path.basename(input.archivePath));
+  const relativeDestination = toArchivePath(path.relative(workspacePath, destination));
+  const scratch = await fs.mkdtemp(path.join(parent, '.workspai-archive-'));
+  const relativeScratch = toArchivePath(path.relative(workspacePath, scratch));
+  const partial = path.join(scratch, 'archive.zip');
+  const exclude = (name: string) =>
+    name === relativeDestination ||
+    name === relativeScratch ||
+    name.startsWith(`${relativeScratch}/`);
+  try {
+    const directories: string[] = [];
+    const manifest = await buildWorkspaceArchiveManifest({
+      workspacePath,
+      workspaceName: input.workspaceName,
+      exclude,
+      onDirectory: (name) => directories.push(name),
+    });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
+    archive.on('warning', (error) => archive.destroy(error));
+    const writing = pipeline(archive, fs.createWriteStream(partial, { flags: 'wx', mode: 0o600 }));
+    for (const name of directories) {
+      archive.file(path.join(workspacePath, name), { name: `${name}/` });
+    }
+    for (const entry of manifest.files) {
+      archive.file(path.join(workspacePath, entry.path), { name: entry.path });
+    }
+    archive.append(`${JSON.stringify(manifest, null, 2)}\n`, {
+      name: WORKSPACE_ARCHIVE_MANIFEST_PATH,
+    });
+    await Promise.all([archive.finalize(), writing]);
+    await fs.rename(partial, destination);
+    return manifest;
+  } finally {
+    await fs.remove(scratch);
+  }
 }
 
 export type WorkspaceShipHandoffManifestRecord = WorkspaceArchiveManifest & {
