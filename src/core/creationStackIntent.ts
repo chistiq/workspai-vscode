@@ -25,7 +25,12 @@ export type AICreateProfile =
   | 'enterprise';
 
 export type CreationStackIntent =
-  'balanced' | 'frontend' | 'backend' | 'agent' | 'polyglot' | 'enterprise';
+  | 'balanced'
+  | 'frontend'
+  | 'backend'
+  | 'agent'
+  | 'polyglot'
+  | 'enterprise';
 
 const FRAMEWORK_KEYWORDS: Record<ScaffoldFramework, string[]> = {
   openrouter: ['openrouter', 'ai gateway', 'model gateway', 'llm gateway'],

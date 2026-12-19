@@ -13,7 +13,12 @@ import {
 } from '../utils/platformCapabilities.js';
 
 export type StudioWorkspaceCommandPurpose =
-  'inspect' | 'diagnose' | 'test' | 'build' | 'format' | 'dependency';
+  | 'inspect'
+  | 'diagnose'
+  | 'test'
+  | 'build'
+  | 'format'
+  | 'dependency';
 
 export type StudioWorkspaceCommandApprovalExecution = 'once' | 'session' | 'project';
 

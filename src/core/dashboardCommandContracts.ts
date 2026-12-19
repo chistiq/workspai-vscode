@@ -15,7 +15,11 @@ export type DashboardCommandExecutionMode =
   | 'terminal-shell';
 
 export type DashboardCommandPayloadKind =
-  'none' | 'workspace' | 'project-path' | 'project-context' | 'module-maintenance';
+  | 'none'
+  | 'workspace'
+  | 'project-path'
+  | 'project-context'
+  | 'module-maintenance';
 
 export type DashboardCommandContract = {
   id: string;

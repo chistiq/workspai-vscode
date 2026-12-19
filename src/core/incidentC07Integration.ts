@@ -8,7 +8,10 @@ import { ExecutionPolicy } from './configValidators';
 
 export interface IncidentActionPolicyLike {
   riskClass:
-    'informational' | 'non-mutating-executable' | 'guarded-mutating' | 'high-risk-mutating';
+    | 'informational'
+    | 'non-mutating-executable'
+    | 'guarded-mutating'
+    | 'high-risk-mutating';
   riskLevel: 'low' | 'medium' | 'high' | 'critical';
   requiresImpactReview: boolean;
   requiresVerifyPath: boolean;

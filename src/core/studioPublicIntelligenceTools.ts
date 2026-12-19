@@ -360,7 +360,11 @@ export function registerStudioPublicIntelligenceTools(): vscode.Disposable {
                       query: String(input.query),
                       operation:
                         (input.operation as
-                          'search' | 'entities' | 'evidence' | 'path' | undefined) ?? 'search',
+                          | 'search'
+                          | 'entities'
+                          | 'evidence'
+                          | 'path'
+                          | undefined) ?? 'search',
                       project: typeof input.project === 'string' ? input.project : undefined,
                       target: typeof input.target === 'string' ? input.target : undefined,
                       kind: typeof input.kind === 'string' ? input.kind : undefined,

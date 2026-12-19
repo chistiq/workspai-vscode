@@ -13,7 +13,11 @@ import type { StudioWorkspaceCommandPlan } from './studioWorkspaceCommand.js';
 import { parseCliOperationError, sanitizeGoalCommandDetail } from './workspaceGoals.js';
 
 export type StudioProofCarryingChangeEffectClass =
-  'filesystem' | 'command' | 'configuration' | 'dependency' | 'external';
+  | 'filesystem'
+  | 'command'
+  | 'configuration'
+  | 'dependency'
+  | 'external';
 
 export function studioProofEffectClassesForCommand(
   plan: Pick<

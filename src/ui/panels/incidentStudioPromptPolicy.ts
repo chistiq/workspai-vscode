@@ -1,5 +1,8 @@
 export type IncidentActionRiskClass =
-  'informational' | 'non-mutating-executable' | 'guarded-mutating' | 'high-risk-mutating';
+  | 'informational'
+  | 'non-mutating-executable'
+  | 'guarded-mutating'
+  | 'high-risk-mutating';
 
 export type IncidentActionRiskLevel = 'low' | 'medium' | 'high' | 'critical';
 

@@ -9,7 +9,10 @@ export type IncidentEvidenceArtifactKey =
   | 'git';
 
 export type IncidentStudioCompletenessLevel =
-  'enterprise-ready' | 'operational' | 'partial' | 'degraded';
+  | 'enterprise-ready'
+  | 'operational'
+  | 'partial'
+  | 'degraded';
 
 export type IncidentStudioCompletenessAssessment = {
   level: IncidentStudioCompletenessLevel;

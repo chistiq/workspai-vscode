@@ -1,5 +1,8 @@
 export type NpmContractSupportMode =
-  'runtime-consumed' | 'evidence-consumed' | 'schema-guarded' | 'mirrored-reserved';
+  | 'runtime-consumed'
+  | 'evidence-consumed'
+  | 'schema-guarded'
+  | 'mirrored-reserved';
 
 export type NpmContractSupportEntry = {
   contractPath: string;

@@ -2056,7 +2056,8 @@ export class StudioAgentSession {
               );
               if (latestObservation.ok === true && latestObservation.cardBlocking === false) {
                 const status = toolOutputRecord(latestObservation)?.status as
-                  Record<string, unknown> | undefined;
+                  | Record<string, unknown>
+                  | undefined;
                 const progress =
                   status?.progress &&
                   typeof status.progress === 'object' &&
@@ -3507,7 +3508,8 @@ export class StudioAgentSession {
               Boolean(toolOutputRecord(nestedResult)?.effects) ||
               (
                 toolOutputRecord(nestedResult)?.hostToolExecution as
-                  { effectful?: boolean } | undefined
+                  | { effectful?: boolean }
+                  | undefined
               )?.effectful === true;
             if (nestedResult.terminalReason || nestedResult.requiresUserDecision === true) {
               delegatedControl = nestedResult;
@@ -3842,7 +3844,8 @@ export class StudioAgentSession {
     }
     const obligations = this.completionObligations();
     const hostExecution = toolOutputRecord(input.result)?.hostToolExecution as
-      { effectful?: boolean } | undefined;
+      | { effectful?: boolean }
+      | undefined;
     if (input.toolName === 'invoke-host-tool' && hostExecution?.effectful === true) {
       obligations.freshVerificationRequiredAfterSequence = input.sequence;
       if (this.usesEvidenceReviewCompletion()) {
@@ -4052,7 +4055,8 @@ export class StudioAgentSession {
   }
 
   private taskAcceptanceCompletionViolation():
-    { kind: 'task-acceptance'; reason: string } | undefined {
+    | { kind: 'task-acceptance'; reason: string }
+    | undefined {
     const plannedGoals = new Map<
       string,
       { goalId: string; fingerprint: string; criterionIds: string[]; sequence: number }
@@ -4323,7 +4327,8 @@ export class StudioAgentSession {
         );
       const result = lastRelevantExecution?.data as StudioAgentToolResult | undefined;
       const selectedTest = toolOutputRecord(result ?? { ok: false })?.selectedTest as
-        { id?: string; status?: string } | undefined;
+        | { id?: string; status?: string }
+        | undefined;
       if (
         lastRelevantExecution?.requestId !== requestId ||
         result?.ok !== true ||
@@ -4612,7 +4617,8 @@ export class StudioAgentSession {
     if (type === 'tool.completed' || type === 'tool.failed' || type === 'tool.progress') {
       const output = (data as { output?: Record<string, unknown> }).output;
       const transaction = output?.transaction as
-        { transactionId?: string; state?: string } | undefined;
+        | { transactionId?: string; state?: string }
+        | undefined;
       if (typeof transaction?.transactionId === 'string' && typeof transaction.state === 'string') {
         const previous = this.state.sourceChangeReceipts?.find(
           (entry) => entry.transactionId === transaction.transactionId

@@ -37,7 +37,11 @@ export type DoctorRemediationPlanStepView = {
   originalCommand: string;
   kind: string;
   repairMode:
-    'edit-file' | 'run-command' | 'refresh-evidence' | 'verify-before-fix' | 'manual-guidance';
+    | 'edit-file'
+    | 'run-command'
+    | 'refresh-evidence'
+    | 'verify-before-fix'
+    | 'manual-guidance';
   sourceMutation: 'required' | 'allowed' | 'forbidden';
   risk: 'safe' | 'guarded' | 'invasive';
   executable: boolean;

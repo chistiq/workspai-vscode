@@ -112,21 +112,22 @@ describe('Stable activity disclosure', () => {
       'model.request.finished',
       'session.failed',
     ];
-    const progress = types.map((type, sequence) =>
-      studioEventProgress({
-        id: `s:${sequence}`,
-        sessionId: 's',
-        requestId: 'r',
-        sequence,
-        timestamp: '2026-11-04T18:00:00Z',
-        type,
-        ...(type.startsWith('tool.') ? { toolCallId: `call-${sequence}` } : {}),
-        data: type.startsWith('tool.')
-          ? { toolName: 'inspect-source' }
-          : type.startsWith('model.')
-            ? { decisionId: 'failed-model', outcome: 'failed' }
-            : {},
-      })!
+    const progress = types.map(
+      (type, sequence) =>
+        studioEventProgress({
+          id: `s:${sequence}`,
+          sessionId: 's',
+          requestId: 'r',
+          sequence,
+          timestamp: '2026-11-04T18:00:00Z',
+          type,
+          ...(type.startsWith('tool.') ? { toolCallId: `call-${sequence}` } : {}),
+          data: type.startsWith('tool.')
+            ? { toolName: 'inspect-source' }
+            : type.startsWith('model.')
+              ? { decisionId: 'failed-model', outcome: 'failed' }
+              : {},
+        })!
     );
     await act(async () =>
       root.render(createElement(StudioActivityTranscript, { entries: progress }))

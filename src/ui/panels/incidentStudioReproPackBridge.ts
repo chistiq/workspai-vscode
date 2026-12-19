@@ -116,7 +116,10 @@ export async function exportIncidentReproPack(
         reproPack.redaction && typeof reproPack.redaction === 'object' ? reproPack.redaction : {},
       summary: reproPack.summary && typeof reproPack.summary === 'object' ? reproPack.summary : {},
       sensitivityLabel: reproPack.sensitivityLabel as
-        'internal' | 'restricted' | 'confidential' | undefined,
+        | 'internal'
+        | 'restricted'
+        | 'confidential'
+        | undefined,
       memoryInfluenceAuditTimeline:
         Array.isArray(reproPack.memoryInfluenceAuditTimeline) &&
         reproPack.memoryInfluenceAuditTimeline.length > 0

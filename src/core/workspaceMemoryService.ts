@@ -22,7 +22,10 @@ export type WorkspaceMemoryPolicy = {
 };
 
 export type WorkspaceMemoryWriteOperation =
-  'workspace-memory-wizard' | 'incident-replay-learning' | 'create-template' | 'system-repair';
+  | 'workspace-memory-wizard'
+  | 'incident-replay-learning'
+  | 'create-template'
+  | 'system-repair';
 
 export type WorkspaceMemoryWriteMode = 'user-initiated' | 'system-enrichment';
 

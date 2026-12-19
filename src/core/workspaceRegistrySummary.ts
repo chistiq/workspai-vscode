@@ -9,7 +9,10 @@ export const WORKSPACE_REGISTRY_SUMMARY_SCHEMA_VERSION =
   registryContract.properties.schemaVersion.const;
 
 export type WorkspaceRegistryAuthority =
-  'workspace.contract.json' | 'global-registry' | 'legacy-workspace.json' | 'none';
+  | 'workspace.contract.json'
+  | 'global-registry'
+  | 'legacy-workspace.json'
+  | 'none';
 
 export type WorkspaceRegistrySummaryProject = {
   slug: string;

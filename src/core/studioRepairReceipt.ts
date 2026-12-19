@@ -21,7 +21,11 @@ export type StudioCliRepairDisposition = {
   rolledBackForAnotherSourceAttempt: boolean;
   requiresUserDecision: boolean;
   nextAction:
-    'closed' | 'general-source-repair' | 'replan-required' | 'review-required' | 'repair-stopped';
+    | 'closed'
+    | 'general-source-repair'
+    | 'replan-required'
+    | 'review-required'
+    | 'repair-stopped';
   terminalReason?: 'cli-repair-decision-required' | 'repair-toolchain-unavailable';
   missingExecutables: Array<{ projectPath: string; executable: string }>;
   sourceRepairInstruction?: string;

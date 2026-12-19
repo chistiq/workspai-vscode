@@ -6,7 +6,10 @@ import path from 'path';
 import releasePolicy from '../../contracts/extension-cli-release-policy.v1.json';
 
 export type BundledCliRuntimeFailureCode =
-  'runtime-missing' | 'runtime-incompatible' | 'runtime-corrupt' | 'runtime-unsupported-host';
+  | 'runtime-missing'
+  | 'runtime-incompatible'
+  | 'runtime-corrupt'
+  | 'runtime-unsupported-host';
 
 export class BundledCliRuntimeError extends Error {
   constructor(

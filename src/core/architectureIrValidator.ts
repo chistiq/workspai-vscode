@@ -604,7 +604,12 @@ export class ArchitectureIRValidator {
           return {
             id: handlerLike?.id ?? `${id}-handler-${index + 1}`,
             method: (allowed.includes(method) ? method : 'ANY') as
-              'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'ANY',
+              | 'GET'
+              | 'POST'
+              | 'PUT'
+              | 'DELETE'
+              | 'PATCH'
+              | 'ANY',
             path: handlerLike?.path ?? handlerLike?.route ?? '/',
             sourceFile: handlerLike?.sourceFile ?? service.entryPoint,
             confidence: Number.isFinite(handlerLike?.confidence) ? handlerLike.confidence : 0.7,

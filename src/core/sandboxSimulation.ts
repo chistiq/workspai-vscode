@@ -6,7 +6,10 @@ import * as os from 'os';
 import * as path from 'path';
 
 export type SandboxSimulationRiskClass =
-  'informational' | 'non-mutating-executable' | 'guarded-mutating' | 'high-risk-mutating';
+  | 'informational'
+  | 'non-mutating-executable'
+  | 'guarded-mutating'
+  | 'high-risk-mutating';
 
 export interface SandboxVerifyCommand {
   command: string;

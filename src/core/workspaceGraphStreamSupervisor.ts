@@ -30,7 +30,13 @@ export type WorkspaceGraphWatchSpawn = (
 ) => WorkspaceGraphWatchProcess;
 
 export type WorkspaceGraphStreamStatus =
-  'starting' | 'live' | 'paused' | 'complete' | 'resyncing' | 'stopped' | 'error';
+  | 'starting'
+  | 'live'
+  | 'paused'
+  | 'complete'
+  | 'resyncing'
+  | 'stopped'
+  | 'error';
 
 export type WorkspaceGraphStreamSupervisorOptions = {
   spawn?: WorkspaceGraphWatchSpawn;

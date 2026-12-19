@@ -263,10 +263,11 @@ export function buildStudioCliCatalog(input: {
   );
   const page = matching
     .slice(offset, offset + limit)
-    .map((entry): Entry =>
-      input.includeDetails
-        ? entry
-        : { command: entry.command, summary: entry.summary.slice(0, 300), argv: entry.argv }
+    .map(
+      (entry): Entry =>
+        input.includeDetails
+          ? entry
+          : { command: entry.command, summary: entry.summary.slice(0, 300), argv: entry.argv }
     );
   const nextOffset = offset + page.length < matching.length ? offset + page.length : null;
   return {

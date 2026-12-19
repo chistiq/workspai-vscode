@@ -161,7 +161,8 @@ export class StudioToolDeferral {
     }
     for (const observation of context.recentObservations ?? []) {
       const output = observation.result.output as
-        { schemaVersion?: unknown; tools?: Array<{ name?: unknown }> } | undefined;
+        | { schemaVersion?: unknown; tools?: Array<{ name?: unknown }> }
+        | undefined;
       if (
         observation.toolName !== SEARCH ||
         !observation.result.ok ||

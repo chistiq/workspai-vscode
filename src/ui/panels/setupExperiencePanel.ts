@@ -35,10 +35,24 @@ import releasePolicy from '../../../contracts/extension-cli-release-policy.v1.js
 const SETUP_PREFERENCES_KEY = 'workspai.setup.preferences';
 
 type SetupToolKey =
-  'python' | 'pip' | 'pipx' | 'poetry' | 'go' | 'java' | 'maven' | 'gradle' | 'dotnet';
+  | 'python'
+  | 'pip'
+  | 'pipx'
+  | 'poetry'
+  | 'go'
+  | 'java'
+  | 'maven'
+  | 'gradle'
+  | 'dotnet';
 type InstallMethodKey = 'python' | 'core' | 'cli' | 'go' | 'java' | 'dotnet';
 type DetectionSource =
-  'manual-path' | 'path' | 'fallback' | 'workspace' | 'package-manager' | 'bundled' | 'python';
+  | 'manual-path'
+  | 'path'
+  | 'fallback'
+  | 'workspace'
+  | 'package-manager'
+  | 'bundled'
+  | 'python';
 type PathDoctorSuggestion = {
   id: string;
   title: string;

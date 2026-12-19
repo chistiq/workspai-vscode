@@ -10,7 +10,12 @@ import { workspacePythonEngineForKit } from './scaffoldKits.js';
 export type WorkspaceCoreRequirement = {
   required: boolean;
   reason:
-    'local-environment' | 'profile' | 'python-kit' | 'modules' | 'user-opted-out' | 'not-required';
+    | 'local-environment'
+    | 'profile'
+    | 'python-kit'
+    | 'modules'
+    | 'user-opted-out'
+    | 'not-required';
   profile?: string;
 };
 

@@ -59,7 +59,10 @@ export async function exportSandboxSimulationEvidenceFromPayload(
           actionId?: string;
           workspacePath?: string;
           riskClass?:
-            'informational' | 'non-mutating-executable' | 'guarded-mutating' | 'high-risk-mutating';
+            | 'informational'
+            | 'non-mutating-executable'
+            | 'guarded-mutating'
+            | 'high-risk-mutating';
           mode?: 'verify-pack-simulation' | 'disposable-sandbox';
           status?: 'passed' | 'failed' | 'skipped';
           startedAt?: string;

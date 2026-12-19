@@ -37,7 +37,14 @@ export interface ArchitectureIR {
 }
 
 export type RuntimeType =
-  'python' | 'nodejs' | 'go' | 'java' | 'ruby' | 'rust' | 'csharp' | 'unknown';
+  | 'python'
+  | 'nodejs'
+  | 'go'
+  | 'java'
+  | 'ruby'
+  | 'rust'
+  | 'csharp'
+  | 'unknown';
 
 export interface IRMetadata {
   schemaVersion: string; // Lock to "v1"
@@ -338,7 +345,11 @@ export interface DeploymentStrategy {
 
 export interface ApprovalRule {
   triggeredBy:
-    'new_service' | 'breaking_change' | 'database_change' | 'dependency_upgrade' | 'config_change';
+    | 'new_service'
+    | 'breaking_change'
+    | 'database_change'
+    | 'dependency_upgrade'
+    | 'config_change';
   requiresReview?: boolean;
   requiresArchitectureSign?: boolean;
   requiresSecurityReview?: boolean;

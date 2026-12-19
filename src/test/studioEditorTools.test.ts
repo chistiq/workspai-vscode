@@ -295,7 +295,8 @@ describe('Native editor capability adapters', () => {
       kind: 2,
       document: { languageId: 'python', getText: () => 'print(1)' },
       executionSummary: undefined as
-        undefined | { success: boolean; timing: { startTime: number; endTime: number } },
+        | undefined
+        | { success: boolean; timing: { startTime: number; endTime: number } },
       outputs: [{ items: [{ mime: 'text/plain', data: new TextEncoder().encode('1') }] }],
     };
     fake.openNotebook.mockResolvedValue({

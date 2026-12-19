@@ -16,10 +16,18 @@ export const GOAL_LIFECYCLE_RESULT_SCHEMA_VERSION = 'workspai.goal-lifecycle-res
 export const GOAL_INDEX_RELATIVE_PATH = '.workspai/goals/index.json';
 
 export type GoalPlanningState =
-  'ready-to-plan' | 'needs-confirmation' | 'needs-evidence' | 'blocked';
+  | 'ready-to-plan'
+  | 'needs-confirmation'
+  | 'needs-evidence'
+  | 'blocked';
 
 export type GoalLifecycle =
-  'planned' | 'active' | 'cancelled' | 'verification-ready' | 'verified' | 'failed';
+  | 'planned'
+  | 'active'
+  | 'cancelled'
+  | 'verification-ready'
+  | 'verified'
+  | 'failed';
 
 export type GoalCategory =
   | 'release-readiness'
@@ -43,7 +51,11 @@ export type GoalEntry = {
     kind: 'workspace' | 'project' | 'project-set';
     projects: string[];
     selectionSource:
-      'workspace' | 'single-project-workspace' | 'invocation-project' | 'explicit' | 'interactive';
+      | 'workspace'
+      | 'single-project-workspace'
+      | 'invocation-project'
+      | 'explicit'
+      | 'interactive';
     resolution?: 'selected' | 'selection-required';
   };
   createdAt: string;

@@ -2,7 +2,11 @@ import { ArchitectureIR } from './architectureIr';
 import { ExecutionPolicy } from './configValidators';
 
 export type ChangeType =
-  'new_service' | 'database_change' | 'api_change' | 'dependency_upgrade' | 'configuration_change';
+  | 'new_service'
+  | 'database_change'
+  | 'api_change'
+  | 'dependency_upgrade'
+  | 'configuration_change';
 
 export interface ProposedChange {
   type: ChangeType;

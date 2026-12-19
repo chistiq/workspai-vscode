@@ -93,7 +93,8 @@ function previousQuestionSession(chatContext: vscode.ChatContext): string | unde
       continue;
     }
     const metadata = turn.result?.metadata as
-      { command?: unknown; sessionId?: unknown } | undefined;
+      | { command?: unknown; sessionId?: unknown }
+      | undefined;
     if (
       (metadata?.command === 'ask' || metadata?.command === 'debug') &&
       typeof metadata.sessionId === 'string' &&

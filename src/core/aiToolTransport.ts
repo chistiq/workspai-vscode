@@ -9,7 +9,7 @@ export function jsonToolMessages(
   // later tool schemas. A provider's total context limit still applies.
   const serialized = JSON.stringify(tools);
   const schemaPages: AIMessage[] = [];
-  for (let start = 0; start < serialized.length;) {
+  for (let start = 0; start < serialized.length; ) {
     let end = Math.min(start + 48000, serialized.length);
     if (end < serialized.length && /[\uD800-\uDBFF]/.test(serialized[end - 1])) {
       end--;

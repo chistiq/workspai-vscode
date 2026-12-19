@@ -12,7 +12,10 @@ import {
 } from './sidebarStudioFeedbackBridge.js';
 
 export type SidebarStudioAuditKind =
-  'auto-fix' | 'apply-patch' | 'verify-handoff' | 'ship-loop-step';
+  | 'auto-fix'
+  | 'apply-patch'
+  | 'verify-handoff'
+  | 'ship-loop-step';
 
 export type SidebarStudioPatchAuditMetadata = {
   patchId?: string;

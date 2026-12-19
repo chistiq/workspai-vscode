@@ -1327,7 +1327,8 @@ export class ContractStudioAgentModelAdapter implements StudioAgentModelAdapter 
   private attachmentContext?: { role: 'user'; content: string; images: AIImageContent[] };
   private pendingResolution: StudioAgentModelResolution | undefined;
   private pendingToolCall:
-    { callId: string; name: string; input: Record<string, unknown> } | undefined;
+    | { callId: string; name: string; input: Record<string, unknown> }
+    | undefined;
 
   constructor(
     private readonly objective: string,

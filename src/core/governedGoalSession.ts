@@ -38,7 +38,8 @@ type GoalRunner = (input: {
 }) => Promise<GoalCommandResult>;
 
 export type GovernedGoalScopeSelection =
-  { kind: 'workspace' } | { kind: 'projects'; projects: string[] };
+  | { kind: 'workspace' }
+  | { kind: 'projects'; projects: string[] };
 
 export class GovernedGoalSetupCancelledError extends Error {
   readonly code = 'workspai.goal.setup-cancelled';

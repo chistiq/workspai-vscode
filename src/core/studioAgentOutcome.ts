@@ -20,7 +20,8 @@ export function buildStudioIncompleteAnswer(
         ['delegate-research', 'delegate-task'].includes(String(event.data.toolName))
     );
   const delegatedOutput = delegated?.data.output as
-    { results?: Array<{ answer?: unknown }>; answer?: string } | undefined;
+    | { results?: Array<{ answer?: unknown }>; answer?: string }
+    | undefined;
   const findings =
     !input.summary && Array.isArray(delegatedOutput?.results)
       ? delegatedOutput.results
@@ -39,7 +40,8 @@ export function buildStudioIncompleteAnswer(
     );
   });
   const transaction = transactionEvent?.data.output as
-    { transaction?: { state?: string } } | undefined;
+    | { transaction?: { state?: string } }
+    | undefined;
   const mode = session.executionPolicy?.toolMode ?? session.assistantMode;
   if (mode === 'ask' || mode === 'plan') {
     return localizeStudioOutcome(

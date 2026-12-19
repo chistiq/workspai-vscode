@@ -1114,7 +1114,8 @@ async function askOpenAICompatibleToolAction(
     const message = choice?.message;
     const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
     const first = toolCalls[0] as
-      { id?: unknown; function?: { name?: unknown; arguments?: unknown } } | undefined;
+      | { id?: unknown; function?: { name?: unknown; arguments?: unknown } }
+      | undefined;
     const name = first?.function?.name;
     if (typeof name === 'string') {
       const args = first?.function?.arguments;

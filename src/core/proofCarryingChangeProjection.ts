@@ -5,7 +5,12 @@ import fs from 'fs-extra';
 import type { StreamingRunResult } from './streamingRapidkitRunner.js';
 
 export type ProofCarryingChangeStatus =
-  'open' | 'blocked' | 'verified' | 'sealed' | 'aborted' | 'invalid';
+  | 'open'
+  | 'blocked'
+  | 'verified'
+  | 'sealed'
+  | 'aborted'
+  | 'invalid';
 
 export type ProofCarryingChangeListEntry = {
   changeId: string;
