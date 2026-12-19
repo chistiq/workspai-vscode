@@ -6,13 +6,7 @@ import createContract from '../contracts/create-planner-capabilities.v1.json';
 import agentFrameworkContract from '../../contracts/agent-framework-capabilities.v1.json';
 
 export type BackendScaffoldFramework =
-  | 'fastapi'
-  | 'nestjs'
-  | 'go'
-  | 'springboot'
-  | 'dotnet'
-  | 'rust'
-  | 'laravel';
+  'fastapi' | 'nestjs' | 'go' | 'springboot' | 'dotnet' | 'rust' | 'laravel';
 
 export type FrontendScaffoldFramework =
   | 'nextjs'

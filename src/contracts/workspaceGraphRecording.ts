@@ -2,12 +2,7 @@ export const WORKSPACE_GRAPH_RECORDING_SCHEMA_VERSION = 'workspace-graph-recordi
 
 export type WorkspaceGraphRecordingMode = 'manual' | 'change-driven' | 'scenario';
 export type WorkspaceGraphRecordingStatus =
-  | 'idle'
-  | 'starting'
-  | 'recording'
-  | 'stopping'
-  | 'ready'
-  | 'error';
+  'idle' | 'starting' | 'recording' | 'stopping' | 'ready' | 'error';
 
 export type WorkspaceGraphRecordingChange = {
   kind: 'baseline' | 'revision';

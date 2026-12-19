@@ -1,11 +1,7 @@
 import surfaceContract from './palette-command-surface.v1.json';
 
 export type PaletteCommandScope =
-  | 'navigation'
-  | 'onboarding'
-  | 'workspace-intelligence'
-  | 'incident'
-  | 'system';
+  'navigation' | 'onboarding' | 'workspace-intelligence' | 'incident' | 'system';
 
 export type PaletteCoreCommandMeta = {
   command: string;

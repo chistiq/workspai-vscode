@@ -63,9 +63,10 @@ const graph = {
 const installedCli = path.resolve('node_modules/workspai/dist/index.js');
 
 function installedRunner(home: string): StudioIntelligenceReadRunner {
-  return async ({ command, cwd }) => {
+  return async ({ command, cwd, stdin }) => {
     const result = spawnSync(process.execPath, [installedCli, ...command], {
       cwd,
+      input: stdin,
       encoding: 'utf8',
       timeout: 10_000,
       env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
@@ -179,7 +180,7 @@ async function fixture() {
 }
 
 describe('Shared scoped Workspace Intelligence retrieval', () => {
-  it('consumes the npm-pinned route and strict lifecycle plan in an unmanaged project', async () => {
+  it('uses the pinned capability packet by default and supports an explicit route in an unmanaged project', async () => {
     const f = await fixture();
     const source = path.join(f.root, 'standalone');
     const testFile = 'tests/size.test.js';
@@ -190,7 +191,30 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
     await fs.outputFile(path.join(source, testFile), '');
     const run = vi.fn(installedRunner(f.root));
     const readers = studioWorkspaceIntelligenceReaders(run);
-    const request = { workspacePath: source, task: 'Fix the size formatter', path: testFile };
+    const defaultResult = await readers.prepareTaskContext({
+      workspacePath: source,
+      task: 'Fix the size formatter',
+      path: testFile,
+    });
+    expect(defaultResult, defaultResult.error).toMatchObject({
+      ok: true,
+      output: {
+        view: 'capabilities',
+        context: {
+          schemaVersion: 'workspai.agent-capability-packet.v1',
+          route: {
+            schemaVersion: 'workspai.agent-task-route.v1',
+            scope: { project: 'standalone', binding: 'not-workspai-managed' },
+          },
+        },
+      },
+    });
+    const request = {
+      workspacePath: source,
+      task: 'Fix the size formatter',
+      path: testFile,
+      view: 'route' as const,
+    };
     const result = await readers.prepareTaskContext(request);
     expect(result, result.error).toMatchObject({
       ok: true,
@@ -208,7 +232,8 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
         },
       },
     });
-    expect(run.mock.calls[0][0].command.slice(-2)).toEqual(['--view', 'route']);
+    expect(run.mock.calls[0][0].command.slice(-2)).toEqual(['--view', 'capabilities']);
+    expect(run.mock.calls[1][0].command.slice(-2)).toEqual(['--view', 'route']);
     const small = await readers.prepareTaskContext({ ...request, maxBytes: 1024 });
     expect(small).toMatchObject({
       ok: true,
@@ -268,7 +293,12 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
 
   it('uses legacy full context only when the CLI explicitly rejects the route flag', async () => {
     const f = await fixture();
-    const request = { workspacePath: f.workspace, project: 'billing', task: 'Inspect source' };
+    const request = {
+      workspacePath: f.workspace,
+      project: 'billing',
+      task: 'Inspect source',
+      view: 'route' as const,
+    };
     f.run.mockResolvedValueOnce({ failed: true, exitCode: 1, stderr: 'Graph access denied' });
     expect(await f.readers.prepareTaskContext(request)).toMatchObject({ ok: false });
     expect(f.run).toHaveBeenCalledTimes(1);

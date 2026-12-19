@@ -27,8 +27,7 @@ export const STUDIO_ACTIVITY_EVENTS = {
 } as const;
 export type StudioActivityEventType = keyof typeof STUDIO_ACTIVITY_EVENTS;
 export type StudioActivityKind =
-  | (typeof STUDIO_ACTIVITY_EVENTS)[StudioActivityEventType]
-  | 'unknown';
+  (typeof STUDIO_ACTIVITY_EVENTS)[StudioActivityEventType] | 'unknown';
 export interface StudioActivityReceipt {
   eventId: string;
   eventType: string;
@@ -226,8 +225,7 @@ export function studioActivityReceipt(value: unknown): StudioActivityReceipt | u
     ...(['workspace-evidence', 'workspai-cli'].includes(String(data.verificationAuthority))
       ? {
           verificationAuthority: data.verificationAuthority as
-            | 'workspace-evidence'
-            | 'workspai-cli',
+            'workspace-evidence' | 'workspai-cli',
         }
       : {}),
     ...(typeof data.durationMs === 'number' && Number.isFinite(data.durationMs)

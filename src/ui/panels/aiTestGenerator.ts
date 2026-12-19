@@ -16,13 +16,7 @@
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type TestFramework =
-  | 'pytest'
-  | 'vitest'
-  | 'jest'
-  | 'junit'
-  | 'rspec'
-  | 'go-testing'
-  | 'unknown';
+  'pytest' | 'vitest' | 'jest' | 'junit' | 'rspec' | 'go-testing' | 'unknown';
 
 export type TestGenerationMode = 'unit' | 'integration' | 'edge-case-checklist';
 

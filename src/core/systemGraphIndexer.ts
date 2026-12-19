@@ -89,10 +89,7 @@ export interface DeterministicImpactScoringInput {
   requiresImpactReview: boolean;
   requiresVerifyPath: boolean;
   riskClass:
-    | 'informational'
-    | 'non-mutating-executable'
-    | 'guarded-mutating'
-    | 'high-risk-mutating';
+    'informational' | 'non-mutating-executable' | 'guarded-mutating' | 'high-risk-mutating';
 }
 
 export interface DeterministicImpactScoringResult {

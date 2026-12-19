@@ -248,11 +248,7 @@ export async function createWorkspaceCommand(workspaceName?: string | Record<str
       } else {
         if (isModalFlow) {
           const modalInstallMethod = modalConfig?.installMethod as
-            | 'poetry'
-            | 'venv'
-            | 'pipx'
-            | 'auto'
-            | undefined;
+            'poetry' | 'venv' | 'pipx' | 'auto' | undefined;
           if (modalInstallMethod && modalInstallMethod !== 'auto') {
             if (modalInstallMethod === 'poetry') {
               chosenInstallMethod = 'venv';

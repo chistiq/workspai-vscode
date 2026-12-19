@@ -17,10 +17,7 @@ type Scenario = {
   requiresImpactReview: boolean;
   requiresVerifyPath: boolean;
   riskClass:
-    | 'informational'
-    | 'non-mutating-executable'
-    | 'guarded-mutating'
-    | 'high-risk-mutating';
+    'informational' | 'non-mutating-executable' | 'guarded-mutating' | 'high-risk-mutating';
   expectScopeKnown: boolean;
   expectBoundaryPaths?: boolean;
   expectUnknownScopeBlock?: boolean;

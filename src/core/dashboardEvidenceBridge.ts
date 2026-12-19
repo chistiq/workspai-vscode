@@ -115,13 +115,7 @@ export type DashboardEvidenceCard = {
   detailSections?: Array<{ id: string; title: string; body: string }>;
   incidentSummary?: StudioIncidentSummary;
   incidentStudioTarget?:
-    | 'doctor'
-    | 'analyze'
-    | 'readiness'
-    | 'release'
-    | 'impact'
-    | 'model'
-    | 'pipeline';
+    'doctor' | 'analyze' | 'readiness' | 'release' | 'impact' | 'model' | 'pipeline';
 };
 
 function attachDashboardIncidentSummary(card: DashboardEvidenceCard): DashboardEvidenceCard {

@@ -128,8 +128,7 @@ describe('workspaceUsageTracker telemetry stability', () => {
 
     const marker = await readWorkspaceMarker(workspacePath);
     const telemetry = marker?.metadata?.custom?.workspaiTelemetry as
-      | { recentEvents?: unknown[]; hourlyUsage?: unknown[] }
-      | undefined;
+      { recentEvents?: unknown[]; hourlyUsage?: unknown[] } | undefined;
 
     expect(Array.isArray(telemetry?.recentEvents)).toBe(true);
     expect((telemetry?.recentEvents ?? []).length).toBe(30);

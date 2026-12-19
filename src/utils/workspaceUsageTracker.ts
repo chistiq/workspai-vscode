@@ -116,9 +116,7 @@ export interface StudioPredictionKpiThresholds {
 }
 
 export type StudioPredictionKpiAggregationKey =
-  | 'prevented_incident_rate'
-  | 'predictive_precision'
-  | 'false_alarm_rate';
+  'prevented_incident_rate' | 'predictive_precision' | 'false_alarm_rate';
 
 export interface StudioPredictionKpiAggregationMetric {
   key: StudioPredictionKpiAggregationKey;

@@ -164,18 +164,16 @@ describe('aiActionRegistry', () => {
   });
 
   it('serializes concurrent registry writes without losing audit entries', async () => {
-    const contracts = Array.from(
-      { length: 6 },
-      (_, index) =>
-        normalizeAIActionContract({
-          actionType: 'verify',
-          summary: `Concurrent audit ${index}`,
-          affectedFiles: [`package-${index}.json`],
-          verificationCommands: ['npm test'],
-          rollbackPlan: [],
-          confidence: 0.88,
-          requiresApproval: true,
-        })!
+    const contracts = Array.from({ length: 6 }, (_, index) =>
+      normalizeAIActionContract({
+        actionType: 'verify',
+        summary: `Concurrent audit ${index}`,
+        affectedFiles: [`package-${index}.json`],
+        verificationCommands: ['npm test'],
+        rollbackPlan: [],
+        confidence: 0.88,
+        requiresApproval: true,
+      })!
     );
 
     await Promise.all(

@@ -580,13 +580,10 @@ describe('Studio Agent model protocol', () => {
     let sent: StudioAgentConversationMessage[] = [];
     const history: StudioAgentConversationMessage[] = [
       { role: 'user', content: 'Use Python; never adopt this project.' },
-      ...Array.from(
-        { length: 15 },
-        (_, i): StudioAgentConversationMessage => ({
-          role: 'user',
-          content: `Unrelated question ${i}`,
-        })
-      ),
+      ...Array.from({ length: 15 }, (_, i): StudioAgentConversationMessage => ({
+        role: 'user',
+        content: `Unrelated question ${i}`,
+      })),
     ];
     const adapter = new ContractStudioAgentModelAdapter(
       'Continue the test',

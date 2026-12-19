@@ -128,9 +128,11 @@ describe('Workspai public VS Code intelligence tools', () => {
     });
     expect(output).toMatchObject({
       ok: true,
-      scope: 'project:api',
-      coverage: { graphSourceHash: 'proof-hash', truncated: false },
-      projection: { applied: true, omitted: { matches: expect.any(Number) } },
+      output: {
+        scope: 'project:api',
+        coverage: { graphSourceHash: 'proof-hash', truncated: false },
+        extensionProjection: { applied: true, omitted: { matches: expect.any(Number) } },
+      },
     });
     expect(JSON.stringify(output).length).toBeLessThan(16_000);
     expect(mock.graph).toHaveBeenCalledWith(

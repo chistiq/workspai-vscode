@@ -50,11 +50,7 @@ export type StudioCausalRepairTarget = {
   projectName?: string;
   projectPath?: string;
   repairMode:
-    | 'edit-file'
-    | 'run-command'
-    | 'refresh-evidence'
-    | 'verify-before-fix'
-    | 'manual-guidance';
+    'edit-file' | 'run-command' | 'refresh-evidence' | 'verify-before-fix' | 'manual-guidance';
   sourceMutation: 'required' | 'allowed' | 'forbidden';
   verifyCommand?: string;
 };

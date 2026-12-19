@@ -48,12 +48,7 @@ export type CopyTextData = {
 export type AICreationMode = 'workspace' | 'project';
 
 export type AICreationStackIntent =
-  | 'balanced'
-  | 'frontend'
-  | 'backend'
-  | 'agent'
-  | 'polyglot'
-  | 'enterprise';
+  'balanced' | 'frontend' | 'backend' | 'agent' | 'polyglot' | 'enterprise';
 
 export type AIParseCreationData = {
   prompt: string;

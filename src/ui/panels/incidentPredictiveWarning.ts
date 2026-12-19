@@ -6,10 +6,7 @@ type IncidentPredictiveActionPolicy = {
   requiresImpactReview: boolean;
   requiresVerifyPath: boolean;
   riskClass:
-    | 'informational'
-    | 'non-mutating-executable'
-    | 'guarded-mutating'
-    | 'high-risk-mutating';
+    'informational' | 'non-mutating-executable' | 'guarded-mutating' | 'high-risk-mutating';
 };
 
 type IncidentPredictiveImpactAssessment = {

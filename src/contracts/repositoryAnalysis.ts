@@ -1,11 +1,5 @@
 export type RepositoryAnalysisStage =
-  | 'validating'
-  | 'cloning'
-  | 'adopting'
-  | 'modeling'
-  | 'verifying'
-  | 'measuring'
-  | 'ready';
+  'validating' | 'cloning' | 'adopting' | 'modeling' | 'verifying' | 'measuring' | 'ready';
 
 export type RepositoryAnalysisProgress = {
   requestId: string;
@@ -73,11 +67,7 @@ export type RepositoryAnalysisReport = {
       status: 'blocking' | 'advisory' | 'informational' | 'unknown';
       diagnosisState?: 'confirmed' | 'candidate' | 'unknown';
       repairDisposition?:
-        | 'automatic'
-        | 'approval-required'
-        | 'manual'
-        | 'unavailable'
-        | 'not-needed';
+        'automatic' | 'approval-required' | 'manual' | 'unavailable' | 'not-needed';
       verifyCommand?: string;
     }>;
   };

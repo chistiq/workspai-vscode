@@ -39,12 +39,7 @@ export interface DiscoverySignal {
 }
 
 export type DiscoverySource =
-  | 'packageManager'
-  | 'dockerfile'
-  | 'entryPoint'
-  | 'imports'
-  | 'buildConfig'
-  | 'unknown';
+  'packageManager' | 'dockerfile' | 'entryPoint' | 'imports' | 'buildConfig' | 'unknown';
 
 export interface SignalSet {
   source: DiscoverySource;

@@ -4,12 +4,7 @@ import type { ModuleData } from '../../data/modules';
 import { SetupPanel } from './setupExperiencePanel.js';
 
 export type DashboardSection =
-  | 'overview'
-  | 'repair'
-  | 'evidence'
-  | 'operate'
-  | 'console'
-  | 'catalog';
+  'overview' | 'repair' | 'evidence' | 'operate' | 'console' | 'catalog';
 
 export type DashboardDestination = DashboardSection | 'settings';
 

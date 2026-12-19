@@ -551,8 +551,7 @@ export function studioProjectOnboardingTool(input: {
           }
         }
         const returned = last[plan.operation === 'adopt' ? 'adoptedProject' : 'importedProject'] as
-          | { path?: unknown; relationship?: unknown }
-          | undefined;
+          { path?: unknown; relationship?: unknown } | undefined;
         const expectedPath =
           plan.operation === 'adopt' ? plan.source.workspacePath : plan.importedPath!;
         const ingestion = last.plan as Record<string, unknown> | undefined;
@@ -605,8 +604,7 @@ export function studioProjectOnboardingTool(input: {
           }
         );
         const instructionOutput = refreshedInstructions.output as
-          | { nextReads?: unknown[] }
-          | undefined;
+          { nextReads?: unknown[] } | undefined;
         const projectContext = await readStudioProjectContext({
           projectPath: expectedPath,
           projectName: plan.name!,

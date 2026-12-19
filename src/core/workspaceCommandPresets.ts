@@ -1,9 +1,5 @@
 export type WorkspaceCommandInvocationSource =
-  | 'dashboard'
-  | 'studio'
-  | 'sidebar'
-  | 'command-palette'
-  | 'automation';
+  'dashboard' | 'studio' | 'sidebar' | 'command-palette' | 'automation';
 
 export type WorkspaceCommandPresetId =
   | 'default'

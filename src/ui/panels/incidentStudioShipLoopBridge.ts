@@ -15,11 +15,7 @@ import { postIncidentStudioShipEvidence } from './incidentStudioShipEvidenceBrid
 import type { IncidentStudioExecutionTranscript } from './incidentStudioSessionPersistenceBridge';
 
 export type ShipLoopStepId =
-  | 'analyze'
-  | 'verify-gates'
-  | 'readiness'
-  | 'archive'
-  | 'autopilot-release';
+  'analyze' | 'verify-gates' | 'readiness' | 'archive' | 'autopilot-release';
 
 export type ShipLoopStepExecutionKind = 'studio-action' | 'inline-command';
 

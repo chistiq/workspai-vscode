@@ -25,14 +25,7 @@ export type IncidentStudioUiPreferences = {
   incidentRollbackApprovalMode: 'never' | 'high-risk-only' | 'mutating-only' | 'always';
   incidentRollbackProtectedPaths: string[];
   dashboardSection:
-    | 'overview'
-    | 'repair'
-    | 'evidence'
-    | 'graph'
-    | 'live'
-    | 'operate'
-    | 'console'
-    | 'catalog';
+    'overview' | 'repair' | 'evidence' | 'graph' | 'live' | 'operate' | 'console' | 'catalog';
   dashboardEvidenceViewMode: 'guided' | 'balanced' | 'expanded';
 };
 

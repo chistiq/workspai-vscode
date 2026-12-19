@@ -751,10 +751,7 @@ async function promptReleaseOutcomeValidation(): Promise<{
   artifactId: string;
   originalDecision: 'GO' | 'NO-GO';
   validationOutcome:
-    | 'go-confirmed'
-    | 'go-missed-incident'
-    | 'no-go-prevented-incident'
-    | 'no-go-unnecessary';
+    'go-confirmed' | 'go-missed-incident' | 'no-go-prevented-incident' | 'no-go-unnecessary';
   isCorrect: boolean;
   preventedIncident: boolean;
 } | null> {

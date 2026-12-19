@@ -3,8 +3,7 @@ import { ollamaLocalEndpoint } from './ollamaModelOperations.js';
 import { isLocalModelId } from '../contracts/localModels.js';
 
 export type OllamaModelDiscovery =
-  | { status: 'ready'; models: string[] }
-  | { status: 'unavailable'; reason: string };
+  { status: 'ready'; models: string[] } | { status: 'unavailable'; reason: string };
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
