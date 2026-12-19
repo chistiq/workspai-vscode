@@ -41,18 +41,25 @@ describe('VSIX packaging exclusions', () => {
     expect(packageJson.scripts?.['package:ci']).toBe(
       'corepack npm run check:cli-release-policy && corepack npm run check:english-text && node scripts/package-vsix-variants.mjs --release-only && corepack npm run smoke:cli-first-run'
     );
-    expect(packageJson.scripts?.package).toBe('node scripts/package-vsix-variants.mjs');
+    expect(packageJson.scripts?.package).toBe(
+      'node scripts/package-vsix-variants.mjs --all-publishers --release-only'
+    );
     expect(packageJson.scripts?.['package:release']).toBe(
       'node scripts/package-vsix-variants.mjs --release-only'
     );
     expect(packageJson.scripts?.['package:local']).toBe(
       'node scripts/package-vsix-variants.mjs --local-only'
     );
+    expect(packageJson.scripts?.['package:rapidkit']).toBe(
+      'node scripts/package-vsix-variants.mjs --release-only --publisher-profile rapidkit'
+    );
     const packager = read('scripts/package-vsix-variants.mjs');
     expect(packager).toContain('withPinnedReleaseContracts');
     expect(packager).toContain('snapshotContractMirrors()');
     expect(packager).toContain('restoreContractMirrors(snapshot)');
     expect(packager).toContain('packageRelease();');
+    expect(packager).toContain('withPublisherProfile(profile, () => packageRelease(profile));');
+    expect(packager).toContain("args.includes('--all-publishers')");
     expect(packager).toContain('packageLocal();');
     expect(packager).toContain("error.code === 'EXDEV'");
     expect(packager).toContain('.workspai-runtime-packaging-stash');
@@ -63,16 +70,16 @@ describe('VSIX packaging exclusions', () => {
     expect(prepublish).toContain("path.join(repositoryRoot, 'dist', 'workspai-runtime')");
     expect(prepublish).toContain('fs.rmSync');
     expect(packageJson.scripts?.['smoke:vsix-artifact']).toBe(
-      'node scripts/inspect-vsix-artifact.mjs --artifact rapidkit-vscode-${npm_package_version}.vsix'
+      'node scripts/inspect-vsix-artifact.mjs --artifact workspai-vscode-${npm_package_version}.vsix'
     );
     expect(packageJson.scripts?.['smoke:vsix-electron']).toBe(
-      'node scripts/vsix-electron-smoke.mjs --artifact rapidkit-vscode-${npm_package_version}.vsix'
+      'node scripts/vsix-electron-smoke.mjs --artifact workspai-vscode-${npm_package_version}.vsix'
     );
     expect(packageJson.scripts?.['publish:guard']).toBe(
-      'node scripts/guard-vsix-publish.mjs --artifact rapidkit-vscode-${npm_package_version}.vsix'
+      'node scripts/guard-vsix-publish.mjs --artifact workspai-vscode-${npm_package_version}.vsix'
     );
     expect(packageJson.scripts?.['publish:ci']).toBe(
-      'corepack npm run publish:guard && vsce publish --packagePath rapidkit-vscode-${npm_package_version}.vsix'
+      'corepack npm run publish:guard && vsce publish --packagePath workspai-vscode-${npm_package_version}.vsix'
     );
     expect(packageJson.scripts?.['release:enterprise-matrix']).toBe(
       'node scripts/enterprise-validation-matrix.mjs'
@@ -186,7 +193,7 @@ describe('VSIX packaging exclusions', () => {
     expect(workflow).toContain('npm run package:ci');
     expect(workflow).toContain('npm run smoke:vsix-artifact');
     expect(workflow).toContain('actions/upload-artifact@v4');
-    expect(workflow).toContain('path: rapidkit-vscode-*.vsix');
+    expect(workflow).toContain('path: workspai-vscode-*.vsix');
     expect(workflow).toContain('run_electron_smoke:');
     expect(workflow).toContain('run_audit_gate:');
     expect(workflow).toContain('npm run release:audit-gate');

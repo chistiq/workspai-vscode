@@ -50,9 +50,19 @@ function guardPublish(options) {
     );
   }
 
-  execFileSync(process.execPath, ['scripts/inspect-vsix-artifact.mjs', '--artifact', artifact], {
-    stdio: 'inherit',
-  });
+  const packageJson = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'));
+  const canonicalExtensionId = `${packageJson.publisher}.${packageJson.name}`;
+  execFileSync(
+    process.execPath,
+    [
+      'scripts/inspect-vsix-artifact.mjs',
+      '--artifact',
+      artifact,
+      '--expected-extension-id',
+      canonicalExtensionId,
+    ],
+    { stdio: 'inherit' }
+  );
 
   console.log(
     `[guard-vsix-publish] Publish provenance accepted: ${path.basename(

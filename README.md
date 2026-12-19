@@ -1,14 +1,14 @@
-# Workspai — AI Coding Assistant for VS Code
+# Workspai — AI Coding Agent & Workspace Intelligence for VS Code
 
 ### AI coding, grounded in your workspace.
 
 Find the code behind a bug, review the proposed fix, and see which tests passed.
-Workspai is an open-source AI coding assistant for VS Code. Use it on a repository
-you already have or create a new project from chat.
+Workspai is an open-source AI coding agent for VS Code with Workspace Intelligence.
+Use it on a repository you already have or create a new project from chat.
 
-[**Install Workspai for VS Code**](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode) · [Getting started](docs/GETTING_STARTED.md) · [Documentation](https://www.workspai.dev/)
+[**Install from Chistiq**](https://marketplace.visualstudio.com/items?itemName=chistiq.workspai-vscode) · [RapidKit listing](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode) · [Getting started](docs/GETTING_STARTED.md) · [Documentation](https://www.workspai.dev/)
 
-[![Visual Studio Marketplace version](https://vsmarketplacebadges.dev/version-short/rapidkit.rapidkit-vscode.svg)](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode) [![Workspai CLI on npm](https://img.shields.io/npm/v/workspai?style=flat-square&label=npm)](https://www.npmjs.com/package/workspai) [![License: MIT](https://img.shields.io/badge/License-MIT-111827?style=flat-square)](LICENSE)
+[![Visual Studio Marketplace version](https://vsmarketplacebadges.dev/version-short/chistiq.workspai-vscode.svg)](https://marketplace.visualstudio.com/items?itemName=chistiq.workspai-vscode) [![Workspai CLI on npm](https://img.shields.io/npm/v/workspai?style=flat-square&label=npm)](https://www.npmjs.com/package/workspai) [![License: MIT](https://img.shields.io/badge/License-MIT-111827?style=flat-square)](LICENSE)
 
 ## Install and try your first task
 
@@ -21,7 +21,7 @@ you already have or create a new project from chat.
 Prefer the terminal?
 
 ```sh
-code --install-extension rapidkit.rapidkit-vscode
+code --install-extension chistiq.workspai-vscode
 ```
 
 Registration is optional for ordinary coding. Workspai downloads its pinned CLI

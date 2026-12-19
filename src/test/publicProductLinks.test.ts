@@ -16,7 +16,7 @@ describe('public product links and version truth', () => {
     expect(shortcuts).not.toContain('github.com/rapidkit/rapidkit');
     expect(shortcuts).not.toContain("itemName=rapidkit.rapidkit'");
     expect(constants).toContain("GITHUB: 'https://github.com/chistiq/workspai-vscode'");
-    expect(constants).toContain('itemName=rapidkit.rapidkit-vscode');
+    expect(constants).toContain('itemName=chistiq.workspai-vscode');
   });
 
   it('never reports a stale hard-coded extension version when VS Code metadata is unavailable', () => {

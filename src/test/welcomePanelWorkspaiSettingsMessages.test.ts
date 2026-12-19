@@ -135,7 +135,7 @@ describe('welcomePanel Workspai provider settings', () => {
 
   it('starts OpenRouter OAuth on initial selection and saves the returned key only in Secret Storage', async () => {
     const host = {
-      context: { extension: { id: 'rapidkit.rapidkit-vscode' } } as never,
+      context: { extension: { id: 'chistiq.workspai-vscode' } } as never,
       postWebviewMessage: vi.fn(),
       sendWorkspaiSettings: vi.fn(),
     };

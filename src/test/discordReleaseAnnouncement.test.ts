@@ -66,7 +66,7 @@ describe('Workspai VS Code Discord release contract', () => {
     );
     expect(embed.fields[0].value).toContain(`${firstHighlight.icon} ${firstHighlight.text}`);
     expect(embed.fields[1].value).toBe(
-      '`code --install-extension rapidkit.rapidkit-vscode --force`'
+      '`code --install-extension chistiq.workspai-vscode --force`'
     );
     expect(payload.allowed_mentions).toEqual({ parse: [] });
     expect(markdown).toContain(`# 🚀 Workspai VS Code v${PACKAGE_VERSION} is here`);

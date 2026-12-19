@@ -14,7 +14,9 @@
 
 # Workspai VS Code v0.53.0
 
-Prepared December 19, 2026. **Publication status: Prepared for publication.**
+Published December 19, 2026. **Publication status: Published.**
+
+Marketplace package identities: [Chistiq — Workspai – AI Coding Agent & Workspace Intelligence](https://marketplace.visualstudio.com/items?itemName=chistiq.workspai-vscode) and [RapidKit — Workspai – AI Coding Assistant](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode). Both VSIX variants are generated from the same source with `corepack npm run package`.
 
 This release is validated against Workspai CLI 0.86.0. Workspai CLI 0.80.0 or newer
 remains compatible; the extension bundles the official 0.86.0 runtime and matching
@@ -110,6 +112,5 @@ workspai --version
 
 ## Release validation
 
-This worktree was not test-run as part of preparing these changes. Run the
-extension's required release checks and platform matrix before publishing; no
-automated pass is claimed here.
+Release validation results are tracked separately in CI. This release note does
+not claim that a complete cross-platform validation matrix passed.

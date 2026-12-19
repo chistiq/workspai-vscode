@@ -172,7 +172,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: workspai-vsix-${{ github.sha }}
-          path: rapidkit-vscode-*.vsix
+          path: workspai-vscode-*.vsix
           if-no-files-found: error
 
   vsix-electron-smoke:

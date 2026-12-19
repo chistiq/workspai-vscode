@@ -93,6 +93,7 @@ import {
 import { WorkspaiWorkspace } from './types';
 import { configureBundledCliRuntimeStorage } from './core/bundledCliRuntime';
 import { ensureOfficialCliRuntime } from './core/officialCliPackage';
+import { configureCurrentExtensionIdentity } from './utils/constants';
 import releasePolicy from '../contracts/extension-cli-release-policy.v1.json';
 
 let statusBar: WorkspaiStatusBar;
@@ -635,6 +636,7 @@ function registerProjectRefreshWatchers(
 }
 
 export async function activate(context: vscode.ExtensionContext) {
+  configureCurrentExtensionIdentity(context.extension.id);
   context.subscriptions.push(
     vscode.window.registerUriHandler({
       handleUri: (uri) => {

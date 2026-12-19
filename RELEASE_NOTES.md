@@ -2,7 +2,7 @@
 
 ## v0.53.0 (December 19, 2026)
 
-**Publication status: Prepared for publication.**
+**Publication status: Published.**
 
 This release is validated against Workspai CLI 0.86.0. Workspai CLI 0.80.0+
 remains the compatibility floor.
@@ -1714,7 +1714,8 @@ Improved readability of Maximize and Lite/Full view toggle buttons in header:
 
 ## Links
 
-- 📦 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode)
+- 📦 [VS Code Marketplace — Chistiq](https://marketplace.visualstudio.com/items?itemName=chistiq.workspai-vscode)
+- 📦 [VS Code Marketplace — RapidKit listing](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode)
 - 🐙 [GitHub Repository](https://github.com/chistiq/workspai-vscode)
 - 📚 [Documentation](https://www.workspai.com/)
 - 🚀 [npm Package](https://www.npmjs.com/package/rapidkit)

@@ -3,9 +3,25 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
 import { findLocalPathViolations, looksBinary } from './local-path-guard.mjs';
 import { findReleaseContentViolations, isPrivateReleaseFile } from './release-content-guard.mjs';
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const publisherProfilesDocument = JSON.parse(
+  fs.readFileSync(path.join(repositoryRoot, 'releases', 'publisher-profiles.v1.json'), 'utf8')
+);
+const publisherIds = Object.values(publisherProfilesDocument.profiles ?? {}).map(
+  (profile) => profile.marketplaceId
+);
+if (
+  publisherProfilesDocument.schemaVersion !== 'workspai-vscode-marketplace-publisher-profiles.v1' ||
+  publisherIds.length < 2 ||
+  publisherIds.some((id) => typeof id !== 'string' || id.length === 0)
+) {
+  throw new Error('Marketplace publisher profile configuration is invalid.');
+}
 
 const REQUIRED_FILES = [
   'extension/package.json',
@@ -61,6 +77,7 @@ function parseArgs(argv) {
     strictSizeMb: 25,
     channel: 'release',
     cliVersion: '',
+    expectedExtensionId: '',
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -85,6 +102,11 @@ function parseArgs(argv) {
     }
     if (arg === '--cli-version') {
       options.cliVersion = argv[index + 1] ?? '';
+      index += 1;
+      continue;
+    }
+    if (arg === '--expected-extension-id') {
+      options.expectedExtensionId = argv[index + 1] ?? '';
       index += 1;
       continue;
     }
@@ -205,6 +227,42 @@ function inspectVsix(options) {
   }
 
   const packageJson = readPackageJson(zip);
+  const packageExtensionId = `${packageJson.publisher}.${packageJson.name}`;
+  if (
+    typeof packageJson.publisher !== 'string' ||
+    typeof packageJson.name !== 'string' ||
+    (options.expectedExtensionId && packageExtensionId !== options.expectedExtensionId)
+  ) {
+    throw new Error(
+      `VSIX extension identity mismatch: expected ${options.expectedExtensionId || 'a valid ID'}, got ${packageExtensionId}.`
+    );
+  }
+
+  const vsixManifest = zip.getEntry('extension.vsixmanifest')?.getData().toString('utf8') ?? '';
+  const identityElement = /<Identity\b([^>]*)\/?\s*>/.exec(vsixManifest)?.[1] ?? '';
+  const readIdentityAttribute = (attribute) =>
+    new RegExp(`\\b${attribute}="([^"]*)"`).exec(identityElement)?.[1] ?? '';
+  if (
+    readIdentityAttribute('Publisher') !== packageJson.publisher ||
+    readIdentityAttribute('Id') !== packageJson.name ||
+    readIdentityAttribute('Version') !== packageJson.version
+  ) {
+    throw new Error('VSIX manifest identity does not match extension/package.json.');
+  }
+
+  if (options.expectedExtensionId) {
+    const readme = zip.getEntry('extension/readme.md')?.getData().toString('utf8') ?? '';
+    if (
+      !readme.includes(`itemName=${options.expectedExtensionId}`) ||
+      publisherIds.some(
+        (publisherId) =>
+          publisherId !== options.expectedExtensionId && readme.includes(`itemName=${publisherId}`)
+      )
+    ) {
+      throw new Error('VSIX README Marketplace links do not match its extension identity.');
+    }
+  }
+
   if (packageJson.main !== './dist/extension.js') {
     throw new Error(`VSIX package.json main must be ./dist/extension.js, got ${packageJson.main}`);
   }
