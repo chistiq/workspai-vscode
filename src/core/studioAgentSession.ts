@@ -1368,7 +1368,7 @@ export class StudioAgentSession {
               type: 'tool',
               toolName: 'prepare-workspai-task-context',
               input: { task: userRequest.trim() },
-              reason: 'Prepare scoped source and verification guidance for the selected project.',
+              reason: 'Prepare the selected project route and task-specific capability bindings.',
             },
             requestId,
             true
@@ -2056,8 +2056,7 @@ export class StudioAgentSession {
               );
               if (latestObservation.ok === true && latestObservation.cardBlocking === false) {
                 const status = toolOutputRecord(latestObservation)?.status as
-                  | Record<string, unknown>
-                  | undefined;
+                  Record<string, unknown> | undefined;
                 const progress =
                   status?.progress &&
                   typeof status.progress === 'object' &&
@@ -3508,8 +3507,7 @@ export class StudioAgentSession {
               Boolean(toolOutputRecord(nestedResult)?.effects) ||
               (
                 toolOutputRecord(nestedResult)?.hostToolExecution as
-                  | { effectful?: boolean }
-                  | undefined
+                  { effectful?: boolean } | undefined
               )?.effectful === true;
             if (nestedResult.terminalReason || nestedResult.requiresUserDecision === true) {
               delegatedControl = nestedResult;
@@ -3844,8 +3842,7 @@ export class StudioAgentSession {
     }
     const obligations = this.completionObligations();
     const hostExecution = toolOutputRecord(input.result)?.hostToolExecution as
-      | { effectful?: boolean }
-      | undefined;
+      { effectful?: boolean } | undefined;
     if (input.toolName === 'invoke-host-tool' && hostExecution?.effectful === true) {
       obligations.freshVerificationRequiredAfterSequence = input.sequence;
       if (this.usesEvidenceReviewCompletion()) {
@@ -3866,6 +3863,7 @@ export class StudioAgentSession {
       input.result.changed === true &&
       input.activity === 'change' &&
       input.toolName !== 'run-governed-command' &&
+      input.toolName !== 'plan-task-acceptance-goal' &&
       input.toolName !== 'verify-blocker' &&
       input.toolName !== 'verify-goal';
     const governedEvidenceMutation =
@@ -4053,6 +4051,165 @@ export class StudioAgentSession {
     return this.registry.get('verify-blocker') ? 'verify-blocker' : undefined;
   }
 
+  private taskAcceptanceCompletionViolation():
+    { kind: 'task-acceptance'; reason: string } | undefined {
+    const plannedGoals = new Map<
+      string,
+      { goalId: string; fingerprint: string; criterionIds: string[]; sequence: number }
+    >();
+    for (const event of this.state.events) {
+      if (event.type !== 'tool.completed' || !event.data || Array.isArray(event.data)) {
+        continue;
+      }
+      const data = event.data as Record<string, unknown>;
+      if (data.toolName !== 'plan-task-acceptance-goal' || data.ok !== true) {
+        continue;
+      }
+      const output = toolOutputRecord(data as unknown as StudioAgentToolResult);
+      const goal = output?.goal;
+      if (!goal || typeof goal !== 'object' || Array.isArray(goal)) {
+        return {
+          kind: 'task-acceptance',
+          reason: 'Completion rejected: the planned task goal has no durable CLI goal contract.',
+        };
+      }
+      const contract = goal as Record<string, unknown>;
+      const criteria = contract.criteria;
+      const requirements =
+        criteria && typeof criteria === 'object' && !Array.isArray(criteria)
+          ? (criteria as Record<string, unknown>).requirements
+          : undefined;
+      const criterionIds = Array.isArray(requirements)
+        ? requirements.map((requirement) =>
+            requirement && typeof requirement === 'object' && !Array.isArray(requirement)
+              ? (requirement as Record<string, unknown>).id
+              : undefined
+          )
+        : [];
+      if (
+        contract.kind !== 'task' ||
+        typeof contract.id !== 'string' ||
+        !/^goal-[A-Za-z0-9._-]{3,90}$/u.test(contract.id) ||
+        typeof contract.fingerprint !== 'string' ||
+        !/^[a-f0-9]{64}$/u.test(contract.fingerprint) ||
+        criterionIds.length < 1 ||
+        criterionIds.length > 16 ||
+        criterionIds.some((id) => typeof id !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/u.test(id)) ||
+        new Set(criterionIds).size !== criterionIds.length
+      ) {
+        return {
+          kind: 'task-acceptance',
+          reason:
+            'Completion rejected: the planned CLI task goal has an invalid acceptance contract.',
+        };
+      }
+      const goalId = contract.id;
+      plannedGoals.set(`${goalId}:${contract.fingerprint}`, {
+        goalId,
+        fingerprint: contract.fingerprint,
+        criterionIds: criterionIds as string[],
+        sequence: event.sequence,
+      });
+    }
+
+    for (const goal of plannedGoals.values()) {
+      const attempts = this.state.events.filter((event) => {
+        if (
+          event.sequence <= goal.sequence ||
+          (event.type !== 'tool.completed' && event.type !== 'tool.failed') ||
+          !event.data ||
+          Array.isArray(event.data)
+        ) {
+          return false;
+        }
+        const data = event.data as Record<string, unknown>;
+        if (data.toolName !== 'verify-task-acceptance-goal') {
+          return false;
+        }
+        const output = toolOutputRecord(data as unknown as StudioAgentToolResult);
+        const input = data.input;
+        const inputGoalId =
+          input && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>).goalId
+            : undefined;
+        return output?.goalId === goal.goalId || inputGoalId === goal.goalId;
+      });
+      const latestAttempt = attempts[attempts.length - 1];
+      if (!latestAttempt || latestAttempt.type !== 'tool.completed') {
+        return {
+          kind: 'task-acceptance',
+          reason: `Completion rejected: task goal ${goal.goalId} has no successful CLI verification after it was planned.`,
+        };
+      }
+      const result = latestAttempt.data as unknown as StudioAgentToolResult;
+      const output = toolOutputRecord(result);
+      const checks = output?.checks;
+      const passedIds = Array.isArray(checks)
+        ? checks.map((check) =>
+            check &&
+            typeof check === 'object' &&
+            !Array.isArray(check) &&
+            (check as Record<string, unknown>).status === 'passed'
+              ? (check as Record<string, unknown>).id
+              : undefined
+          )
+        : [];
+      const exactlyPassed =
+        Array.isArray(checks) &&
+        checks.length === goal.criterionIds.length &&
+        passedIds.every((id) => typeof id === 'string') &&
+        new Set(passedIds).size === goal.criterionIds.length &&
+        goal.criterionIds.every((id) => passedIds.includes(id));
+      if (
+        result.ok !== true ||
+        result.cardBlocking !== false ||
+        output?.goalId !== goal.goalId ||
+        output.goalFingerprint !== goal.fingerprint ||
+        output.state !== 'verified' ||
+        output.verified !== true ||
+        !exactlyPassed
+      ) {
+        return {
+          kind: 'task-acceptance',
+          reason: `Completion rejected: task goal ${goal.goalId} still has criteria without a matching passing CLI receipt.`,
+        };
+      }
+
+      const completionBoundary =
+        this.state.events.find(
+          (event) => event.type === 'session.completed' && event.sequence > latestAttempt.sequence
+        )?.sequence ?? Number.POSITIVE_INFINITY;
+      const sourceChangedAfterVerification = this.state.events.some((event) => {
+        if (
+          event.sequence <= latestAttempt.sequence ||
+          event.sequence >= completionBoundary ||
+          (event.type !== 'tool.completed' && event.type !== 'tool.failed') ||
+          !event.data ||
+          Array.isArray(event.data)
+        ) {
+          return false;
+        }
+        const data = event.data as Record<string, unknown>;
+        const toolName = typeof data.toolName === 'string' ? data.toolName : '';
+        return (
+          data.changed === true &&
+          this.registry.get(toolName)?.activity === 'change' &&
+          toolName !== 'run-governed-command' &&
+          toolName !== 'plan-task-acceptance-goal' &&
+          toolName !== 'verify-blocker' &&
+          toolName !== 'verify-goal'
+        );
+      });
+      if (sourceChangedAfterVerification) {
+        return {
+          kind: 'task-acceptance',
+          reason: `Completion rejected: source changed after task goal ${goal.goalId} was verified; verify its criteria again.`,
+        };
+      }
+    }
+    return undefined;
+  }
+
   private completionPolicyViolation(requestId: string, plan?: unknown): string | undefined {
     const executionMode = this.executionMode();
     if (
@@ -4093,6 +4250,7 @@ export class StudioAgentSession {
           | 'source-review'
           | 'canonical-closure'
           | 'fresh-verification'
+          | 'task-acceptance'
           | 'task-ledger'
           | 'selected-test'
           | 'verification';
@@ -4151,6 +4309,10 @@ export class StudioAgentSession {
           'Completion rejected: canonical verification has not succeeded after the latest source mutation.',
       };
     }
+    const taskAcceptanceViolation = this.taskAcceptanceCompletionViolation();
+    if (taskAcceptanceViolation) {
+      return taskAcceptanceViolation;
+    }
     if (this.options.requiredSelectedTestId) {
       const lastRelevantExecution = [...this.state.events]
         .reverse()
@@ -4161,8 +4323,7 @@ export class StudioAgentSession {
         );
       const result = lastRelevantExecution?.data as StudioAgentToolResult | undefined;
       const selectedTest = toolOutputRecord(result ?? { ok: false })?.selectedTest as
-        | { id?: string; status?: string }
-        | undefined;
+        { id?: string; status?: string } | undefined;
       if (
         lastRelevantExecution?.requestId !== requestId ||
         result?.ok !== true ||
@@ -4451,8 +4612,7 @@ export class StudioAgentSession {
     if (type === 'tool.completed' || type === 'tool.failed' || type === 'tool.progress') {
       const output = (data as { output?: Record<string, unknown> }).output;
       const transaction = output?.transaction as
-        | { transactionId?: string; state?: string }
-        | undefined;
+        { transactionId?: string; state?: string } | undefined;
       if (typeof transaction?.transactionId === 'string' && typeof transaction.state === 'string') {
         const previous = this.state.sourceChangeReceipts?.find(
           (entry) => entry.transactionId === transaction.transactionId

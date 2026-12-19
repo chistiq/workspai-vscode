@@ -123,9 +123,9 @@ export async function sendExampleWorkspaces(
         }
 
         const repoUrl = example.path
-          ? `https://github.com/chistiq/rapidkit-examples/tree/main/${example.path}`
-          : 'https://github.com/chistiq/rapidkit-examples';
-        const cloneUrl = 'https://github.com/chistiq/rapidkit-examples';
+          ? `https://github.com/chistiq/workspai-examples/tree/main/${example.path}`
+          : 'https://github.com/chistiq/workspai-examples';
+        const cloneUrl = 'https://github.com/chistiq/workspai-examples';
 
         return {
           ...example,

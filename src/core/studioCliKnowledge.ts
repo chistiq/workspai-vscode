@@ -18,7 +18,7 @@ export const STUDIO_CLI_KNOWLEDGE_HINT =
   `Workspai CLI knowledge: reference ${closure.cli.version} is not installed-version proof or execution authority. ` +
   'inspect-cli-commands: topic=architecture for scopes/kits, topic=knowledge for guides, includeDetails=true for syntax, source=installed for runtime proof. inspect-cli-help gives usage. ' +
   'Destinations: create-workspace appends a name to --output parent; bind-workspace selects an owner; select-project selects source without membership. onboard-project offers exact-approved adopt/import into default/custom workspace roots. No nested workspaces. Adopted source may be external. ' +
-  'CLI routes: inspect-project-agent-entry reads bootstrap; run-governed-command handles registered producers; other operations may use exact-approved start-terminal. Bootstrap never gates ordinary coding. Combine relevant blocker checks with other tools; exit zero is not objective verification.';
+  'CLI routes: inspect-project-agent-entry reads bootstrap; run-governed-command handles registered producers; other operations may use exact-approved start-terminal. Bootstrap never gates ordinary coding. For explicit multi-outcome work, use the Assistant task-acceptance tools to bind criteria to declared checks; observation is not machine verification. Native hooks target Codex, Claude Code, and Gemini CLI only. Installed configuration never proves host activation or model compliance; Copilot uses the extension’s own task route. Combine relevant blocker checks with other tools; exit zero is not objective verification.';
 
 export const STUDIO_WORKSPAI_PROJECT_POLICY = [
   'At the start of each project creation or modification request, resolve the exact user target, then use the select-project inventory or inspect-workspace for a quick .workspai signature and ownership check at that source. This is not the filesystem-root /.workspai and not a recursive sibling-repository search. Reuse this request’s current observation until the target or metadata changes. Greetings and ordinary questions need no signature inspection. A destination that does not exist yet can be created without inspecting a nonexistent project.',
@@ -93,7 +93,9 @@ export function buildStudioWorkspaiArchitecture(query = '') {
       onboarding:
         'Adopt keeps existing source in place; import copies or clones; workspace connect registers an existing workspace; hydrate extracts an archive without registration.',
       goals:
-        'Goal plans scope and acceptance criteria. It does not edit source or prove completion. General engineering objectives are supported; canonical Goal entry needs current adopted scope and evidence.',
+        'Goal plans scope and acceptance criteria. It does not edit source or prove completion. CLI task goals can bind 1–16 language-neutral acceptance criteria to declared project checks or explicit observations; only fresh CLI receipts can verify project checks. General engineering objectives are supported; canonical Goal entry needs current adopted scope and evidence.',
+      agentEnforcement:
+        'CLI 0.85.0+ native enforcement installs prompt-routing and pre-tool hooks only for Codex, Claude Code and Gemini CLI in a canonically adopted project. Status reports configuration, while host activation and model compliance remain not-observed. VS Code Copilot uses the extension Assistant route and has no CLI-installed pre-tool gate.',
       verification:
         'Agent grounding, project environment, architecture freshness and release readiness are separate verdicts. Successful bootstrap or a single command is not a release or feature verdict.',
       pcc: 'Proof-Carrying Change composes Goal intent, Decisions authorization/effect receipts, Model/Graph baselines and independent verification. Prediction and live telemetry are not proof.',
@@ -116,6 +118,13 @@ export function buildStudioWorkspaiArchitecture(query = '') {
         'workspai adopt <project-path> --workspace <workspace-root> --dry-run --json',
       importLocalCopy: 'workspai import <project-path> --workspace <workspace-root> --json',
       importGitClone: 'workspai import <repository-url> --git --workspace <workspace-root> --json',
+      taskAcceptancePlan:
+        'workspai workspace goal plan task --scope project:<name> --criteria <workspace-file> --json',
+      taskAcceptanceVerify: 'workspai workspace goal verify <goal-id> --json',
+      taskAcceptanceVerifyOne:
+        'workspai workspace goal verify <goal-id> --criterion <criterion-id> --json',
+      agentEnforcementStatus:
+        'workspai agent enforcement status --project <canonical-project-root> --for-agent all --json',
     },
     profiles: [
       'minimal',
@@ -254,11 +263,10 @@ export function buildStudioCliCatalog(input: {
   );
   const page = matching
     .slice(offset, offset + limit)
-    .map(
-      (entry): Entry =>
-        input.includeDetails
-          ? entry
-          : { command: entry.command, summary: entry.summary.slice(0, 300), argv: entry.argv }
+    .map((entry): Entry =>
+      input.includeDetails
+        ? entry
+        : { command: entry.command, summary: entry.summary.slice(0, 300), argv: entry.argv }
     );
   const nextOffset = offset + page.length < matching.length ? offset + page.length : null;
   return {

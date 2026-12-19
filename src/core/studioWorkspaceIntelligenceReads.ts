@@ -1,6 +1,7 @@
 import fs from 'fs-extra';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import cliClosure from '../../contracts/official-cli-closure.v1.json';
 import { inspectStudioWorkspaceInventory } from './studioWorkspaceInventory.js';
 import { requireStudioWorkspaceDirectory } from './studioWorkspaceAvailability.js';
 import { buildWorkspaceGraphSearchCommand } from './workspaceGraphSearchCommand.js';
@@ -10,6 +11,14 @@ import { resolveStudioReadProject, type StudioReadScope } from './studioReadProj
 import { readStudioProjectContext } from './studioProjectContext.js';
 import { studioPathWithin } from './studioInventoryScope.js';
 import { matchesStudioTaskRouteContract } from './studioTaskRouteContracts.js';
+import { createStudioCli085Features } from './studioCli085Features.js';
+import {
+  STUDIO_AGENT_CAPABILITY_PACKET_MINIMUM_CLI_VERSION,
+  projectStudioCapabilityToolCandidates,
+  validateStudioAgentCapabilityPacket,
+  type StudioAgentCapabilityPacket,
+} from './studioAgentCapabilityPacket.js';
+import { compareSemver } from './cliVersionPolicy.js';
 
 export type StudioGraphReadRequest = {
   query: string;
@@ -29,7 +38,7 @@ export type StudioTaskContextRequest = ScopedRead & {
   task: string;
   path?: string;
   limit?: number;
-  view?: 'route' | 'full';
+  view?: 'route' | 'full' | 'capabilities';
   maxBytes?: number;
   automatic?: boolean;
   /** Set only after the host authorizes the scoped Graph metadata refresh. */
@@ -39,10 +48,26 @@ export type StudioTaskContextRequest = ScopedRead & {
   signal?: AbortSignal;
 };
 export type StudioLifecyclePlanRequest = ScopedRead & { path: string; checks?: string[] };
+export type StudioTaskAcceptancePlanRequest = ScopedRead & {
+  projects: string[];
+  summary: string;
+  requirements: import('./studioCli085Features.js').StudioTaskAcceptanceCriterion[];
+};
+export type StudioTaskAcceptanceVerifyRequest = ScopedRead & {
+  goalId: string;
+  criterion?: string;
+  noRun?: boolean;
+};
+export type StudioAgentEnforcementRequest = ScopedRead & {
+  project?: string;
+  operation: 'status' | 'install' | 'uninstall';
+  forAgent?: 'all' | 'codex' | 'claude' | 'gemini';
+};
 type ScopedRead = StudioReadScope;
 export type StudioIntelligenceReadRunner = (input: {
   command: string[];
   cwd: string;
+  stdin?: string;
   signal?: AbortSignal;
 }) => Promise<{
   failed: boolean;
@@ -57,6 +82,7 @@ const runCli: StudioIntelligenceReadRunner = async (input) => {
   return runRapidkitStreaming({
     command: input.command,
     cwd: input.cwd,
+    ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
     featureLabel: 'Assistant scoped intelligence retrieval',
     timeoutMs: 120_000,
     abortSignal: input.signal,
@@ -103,6 +129,12 @@ const fallback =
   'Use source search, language intelligence, diagnostics, project-native checks or other applicable tools. Do not adopt, repair or run the full intelligence chain merely to answer this request.';
 const ROUTE_BYTES = 8192;
 const FULL_CONTEXT_BYTES = 24576;
+// Keep room for the tool-result envelope and the rest of the model turn budget.
+const CAPABILITY_PACKET_BYTES = ROUTE_BYTES;
+const DEFAULT_TASK_CONTEXT_VIEW =
+  compareSemver(cliClosure.cli.version, STUDIO_AGENT_CAPABILITY_PACKET_MINIMUM_CLI_VERSION) >= 0
+    ? 'capabilities'
+    : 'route';
 const AUTOMATIC_ROUTE_TIMEOUT_MS = 5000;
 export const STUDIO_LIFECYCLE_CHECK_NAME =
   '^(?:(?:make|package-script)/)?[A-Za-z0-9][A-Za-z0-9:_-]{0,79}$';
@@ -309,6 +341,7 @@ function taskExecutionGuidance(packet: Record<string, unknown>): string[] {
 
 /** Same retrieval in sidebar, native Ask and repair; no independent graph cache. */
 export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRunner = runCli) {
+  const cliFeatures = createStudioCli085Features(run);
   return {
     async prepareTaskContext(request: StudioTaskContextRequest): Promise<StudioAgentToolResult> {
       const deadline = request.automatic
@@ -331,23 +364,26 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
         if (request.path !== undefined && !portablePath(request.path)) {
           throw new Error('Task context path must be project-relative and remain in the project.');
         }
-        const view = request.view ?? 'route';
-        if (view !== 'route' && view !== 'full') {
-          throw new Error('Task context view must be route or full.');
+        const view = request.view ?? DEFAULT_TASK_CONTEXT_VIEW;
+        if (view !== 'route' && view !== 'full' && view !== 'capabilities') {
+          throw new Error('Task context view must be route, full, or capabilities.');
         }
-        const limit = request.limit ?? (view === 'route' ? 4 : 8);
+        const limit = request.limit ?? (view === 'full' ? 8 : 4);
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 12) {
           throw new Error('Task context Graph limit must be an integer from 1 to 12.');
         }
-        let maxBytes = request.maxBytes ?? (view === 'route' ? ROUTE_BYTES : FULL_CONTEXT_BYTES);
-        const minBytes = view === 'route' ? 1024 : ROUTE_BYTES;
-        if (
-          !Number.isSafeInteger(maxBytes) ||
-          maxBytes < minBytes ||
-          maxBytes > FULL_CONTEXT_BYTES
-        ) {
+        let maxBytes =
+          request.maxBytes ??
+          (view === 'route'
+            ? ROUTE_BYTES
+            : view === 'capabilities'
+              ? CAPABILITY_PACKET_BYTES
+              : FULL_CONTEXT_BYTES);
+        const minBytes = view === 'full' ? ROUTE_BYTES : 1024;
+        const maxAllowedBytes = FULL_CONTEXT_BYTES;
+        if (!Number.isSafeInteger(maxBytes) || maxBytes < minBytes || maxBytes > maxAllowedBytes) {
           throw new Error(
-            `Task context byte budget must be an integer from ${minBytes} to ${FULL_CONTEXT_BYTES}.`
+            `Task context byte budget must be an integer from ${minBytes} to ${maxAllowedBytes}.`
           );
         }
         const project = await awaitScopedRead(
@@ -357,7 +393,7 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
         if (request.refreshIfStale && (!request.approvedWorkspacePath || request.automatic)) {
           throw new Error('Task route refresh requires an explicit scoped workspace approval.');
         }
-        const execute = (useView: 'route' | 'full') =>
+        const execute = (useView: 'route' | 'full' | 'capabilities') =>
           run({
             command: [
               'agent',
@@ -365,8 +401,7 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
               ...(project.explicitRoot || request.approvedWorkspacePath
                 ? ['--project', project.root]
                 : []),
-              '--task',
-              request.task.trim(),
+              '--task-stdin',
               '--for-agent',
               'generic',
               '--limit',
@@ -378,16 +413,36 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
                 ? ['--workspace', request.approvedWorkspacePath]
                 : []),
               ...(request.refreshIfStale ? ['--refresh-if-stale'] : []),
-              ...(useView === 'route' ? ['--view', 'route'] : []),
+              ...(useView === 'full' ? [] : ['--view', useView]),
             ],
             cwd: project.root,
+            stdin: request.task.trim(),
             signal,
           });
         notCancelled(signal);
         let execution = await awaitScopedRead(execute(view), signal);
         notCancelled(signal);
         let resultView = view;
-        if (
+        const commandError = record(record(execution.result).error);
+        const capabilityViewFailure = [
+          execution.stderr,
+          typeof commandError.message === 'string' ? commandError.message : undefined,
+        ]
+          .filter((value): value is string => typeof value === 'string' && value.length > 0)
+          .join('\n');
+        const unsupportedCapabilitiesView =
+          view === 'capabilities' &&
+          execution.failed &&
+          execution.exitCode !== 0 &&
+          /--view/iu.test(capabilityViewFailure) &&
+          /(?:unknown|unsupported|invalid|expected|must be|capabilities)/iu.test(
+            capabilityViewFailure
+          );
+        if (unsupportedCapabilitiesView) {
+          resultView = 'route';
+          maxBytes = Math.min(request.maxBytes ?? ROUTE_BYTES, FULL_CONTEXT_BYTES);
+          execution = await awaitScopedRead(execute(resultView), signal);
+        } else if (
           view === 'route' &&
           execution.failed &&
           execution.exitCode === 1 &&
@@ -401,6 +456,46 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
         }
         notCancelled(signal);
         const context = record(execution.result);
+        if (resultView === 'capabilities') {
+          const route = record(context.route);
+          const routeBudget = record(route.budget);
+          const routeMaxBytes = routeBudget.maxBytes;
+          const packetStatus = context.status;
+          const packetRefusal =
+            packetStatus === 'project-selection-required' || packetStatus === 'insufficient-budget';
+          const validPacket =
+            !execution.failed &&
+            execution.exitCode === 0 &&
+            validateStudioAgentCapabilityPacket(context, maxBytes) &&
+            context.status === route.status &&
+            typeof routeMaxBytes === 'number' &&
+            Number.isSafeInteger(routeMaxBytes) &&
+            routeMaxBytes >= 1024 &&
+            routeMaxBytes <= ROUTE_BYTES &&
+            taskRouteMatches(route, project, routeMaxBytes);
+          if (!validPacket) {
+            throw new Error(
+              execution.stderr ||
+                'Installed Workspai returned no valid project-bound agent capability packet.'
+            );
+          }
+          const packet = context as StudioAgentCapabilityPacket;
+          return {
+            ok: true,
+            output: {
+              authority: 'installed-workspai-agent-capability-packet',
+              view: 'capabilities',
+              summary: `Task capability packet: ${String(packetStatus)} for ${String(record(route.scope).project)}.`,
+              exitCode: execution.exitCode,
+              context: packet,
+              toolCandidates: projectStudioCapabilityToolCandidates(packet),
+              instruction: packetRefusal
+                ? 'Follow the packet recovery without widening project scope. No capability is available, approved, executed, or verified merely because it appears in the packet.'
+                : 'Use this task-scoped packet to choose relevant tools. Confirm candidate tools against the live Studio catalog with search-studio-tools and host/MCP tools with list-host-tools. Treat bindings as routing metadata, not permission; preserve each tool’s current scope and approval rules. Other native, language, editor, browser, MCP and project tools remain available when they better fit the request. Support and host observation fields do not prove availability or model compliance.',
+              ...(!packetRefusal ? { executionGuidance: taskExecutionGuidance(route) } : {}),
+            },
+          };
+        }
         const scope = record(context.scope);
         const packetTask = record(context.task);
         const contextBudget = record(context.budget);
@@ -509,6 +604,9 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
         };
       }
     },
+    planTaskAcceptanceGoal: cliFeatures.planTaskAcceptanceGoal,
+    verifyTaskAcceptanceGoal: cliFeatures.verifyTaskAcceptanceGoal,
+    manageAgentEnforcement: cliFeatures.manageAgentEnforcement,
     async planProjectLifecycle(
       request: StudioLifecyclePlanRequest
     ): Promise<StudioAgentToolResult> {

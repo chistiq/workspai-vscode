@@ -2,7 +2,7 @@
   "name": "rapidkit-vscode",
   "displayName": "Workspai – AI Coding Assistant",
   "description": "Open-source AI coding assistant for VS Code. Search your codebase, review edits, run project tests, and scaffold apps with Workspace Intelligence.",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "packageManager": "npm@10.8.2",
   "publisher": "rapidkit",
   "icon": "media/icons/icon.png",
@@ -57,7 +57,17 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onUri"
+    "onUri",
+    "onLanguageModelTool:workspai_workspace_inventory",
+    "onLanguageModelTool:workspai_graph_search",
+    "onLanguageModelTool:workspai_agent_context",
+    "onLanguageModelTool:workspai_project_agent_entry",
+    "onLanguageModelTool:workspai_project_commands",
+    "onLanguageModelTool:workspai_project_lifecycle",
+    "onLanguageModelTool:workspai_cli_commands",
+    "onLanguageModelTool:workspai_cli_help",
+    "onLanguageModelTool:workspai_cli_knowledge",
+    "onLanguageModelTool:workspai_create_capabilities"
   ],
   "contributes": {
     "languageModelTools": [
@@ -90,7 +100,7 @@
         "toolReferenceName": "workspaiGraph",
         "displayName": "Workspai Graph Search",
         "userDescription": "Find proof-backed Workspai Graph context for an open workspace or registered project.",
-        "modelDescription": "Search Workspai Graph evidence owned by one open folder's canonical workspace. Optional project is an exact registered project identity; omit it for workspace-level search. Returns proof locators, coverage and bounded evidence. CLI owns Graph freshness and may refresh its derived cache during a read. No source edits, onboarding or full intelligence chain are requested. If Graph is unavailable, use other source/language tools without forcing adoption.",
+        "modelDescription": "Search Workspai Graph evidence owned by one open folder's canonical workspace. Choose search, entities, evidence, or path; target/kind and expectedGraphHash constrain proof lookup. Optional project is an exact registered identity; scope can be workspace or project. Returns proof locators, revision, coverage and bounded evidence. CLI owns Graph freshness and may refresh its derived cache during a read. No source edits, onboarding or full intelligence chain are requested. If Graph is unavailable, use other source/language tools without forcing adoption.",
         "canBeReferencedInPrompt": true,
         "tags": [
           "read",
@@ -120,11 +130,380 @@
               "maxLength": 2000,
               "description": "Optional exact registered project identity in this folder's owning workspace."
             },
+            "operation": {
+              "type": "string",
+              "enum": [
+                "search",
+                "entities",
+                "evidence",
+                "path"
+              ],
+              "default": "search"
+            },
+            "target": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Optional exact graph entity or target for evidence/path queries."
+            },
+            "kind": {
+              "type": "string",
+              "maxLength": 500,
+              "description": "Optional graph entity kind."
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "workspace",
+                "project"
+              ],
+              "description": "Optional explicit canonical graph scope."
+            },
+            "expectedGraphHash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "description": "Optional revision guard, supported for evidence lookups."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 8
+            }
+          }
+        }
+      },
+      {
+        "name": "workspai_agent_context",
+        "toolReferenceName": "workspaiTaskContext",
+        "displayName": "Workspai Agent Task Context",
+        "userDescription": "Route a natural-language task to bounded, project-scoped Workspai context.",
+        "modelDescription": "Prepare a task route or full context packet from the pinned Workspai CLI for one exact project inside an open filesystem workspace folder. Pass the original request in any language, preserving line breaks; input is sent through bounded UTF-8 stdin. Provide project when the folder owns multiple projects. This read does not edit source, force adoption, or prove task completion. Follow route actions, scope, host-observation and evidence limits; continue with available source and language tools.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "read",
+          "workspai",
+          "agent",
+          "context"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "task"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "folder": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "project": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Original natural-language request in any language. Newlines and formatting are preserved. Maximum 4096 UTF-8 bytes."
+            },
+            "path": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Optional project-relative source path."
+            },
+            "view": {
+              "type": "string",
+              "enum": [
+                "route",
+                "full"
+              ],
+              "default": "route"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "maxBytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 24576
+            }
+          }
+        }
+      },
+      {
+        "name": "workspai_project_agent_entry",
+        "toolReferenceName": "workspaiProjectAgentEntry",
+        "displayName": "Workspai Project Agent Entry",
+        "userDescription": "Inspect canonical project instructions, agent grounding, and actionable blockers.",
+        "modelDescription": "Read the strict Workspai agent bootstrap receipt for one exact canonical registered project in an open folder. Supply project when the workspace contains more than one project. This reports grounding only; host loading, tool availability, project checks, feature completion, and release readiness remain separate facts.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "read",
+          "workspai",
+          "agent",
+          "project"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "folder": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "project": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        }
+      },
+      {
+        "name": "workspai_project_commands",
+        "toolReferenceName": "workspaiProjectCommands",
+        "displayName": "Workspai Project Commands",
+        "userDescription": "Discover the selected project's declared commands, runtime, and module capabilities.",
+        "modelDescription": "Read commands and capabilities for one exact project through the pinned Workspai CLI. Supply project when the open folder contains multiple projects. This is project-local evidence, not proof that a command ran or succeeded and not a global CLI inventory.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "read",
+          "workspai",
+          "project",
+          "commands"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "folder": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "project": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        }
+      },
+      {
+        "name": "workspai_project_lifecycle",
+        "toolReferenceName": "workspaiProjectLifecycle",
+        "displayName": "Workspai Project Lifecycle Plan",
+        "userDescription": "Select the closest manifest-backed project check for a source path.",
+        "modelDescription": "Ask the pinned Workspai CLI for a strict lifecycle plan for a project-relative source path and up to three declared check names. Supply project when necessary to choose the exact project. This only plans; inspect returned cwd, manifest and argv before using an execution tool. A plan is not a test result.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "read",
+          "workspai",
+          "project",
+          "lifecycle"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "folder": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "project": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "Project-relative path; absolute and parent-traversal paths are rejected."
+            },
+            "checks": {
+              "type": "array",
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^(?:(?:make|package-script)/)?[A-Za-z0-9][A-Za-z0-9:_-]{0,79}$"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "workspai_cli_commands",
+        "toolReferenceName": "workspaiCliCommands",
+        "displayName": "Workspai CLI Command Catalog",
+        "userDescription": "Search and page the pinned CLI's exact command inventory or its bundled contract.",
+        "modelDescription": "Search a bounded page of Workspai command capabilities. source=installed asks the pinned CLI for its runtime command inventory and requires an unambiguous open folder; source=bundled reads the versioned extension contract offline. Use includeDetails with a narrow query for arguments, options and examples; follow nextOffset. This tool only documents commands and never executes them.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "read",
+          "workspai",
+          "cli",
+          "commands"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "folder": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "installed",
+                "bundled"
+              ],
+              "default": "installed"
+            },
+            "query": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
             "limit": {
               "type": "integer",
               "minimum": 1,
               "maximum": 20,
-              "default": 8
+              "default": 12
+            },
+            "includeDetails": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        }
+      },
+      {
+        "name": "workspai_cli_help",
+        "toolReferenceName": "workspaiCliHelp",
+        "displayName": "Workspai CLI Help",
+        "userDescription": "Read exact help output from the pinned Workspai CLI runtime.",
+        "modelDescription": "Read installed pinned CLI help for up to five plain subcommand segments such as [\"workspace\", \"goal\"] or [] for root help. The tool executes only the help request, never a project command. An open, trusted filesystem folder is required for runtime resolution.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "read",
+          "workspai",
+          "cli",
+          "help"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "folder": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "command": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "workspai_cli_knowledge",
+        "toolReferenceName": "workspaiCliKnowledge",
+        "displayName": "Workspai Product Knowledge",
+        "userDescription": "Search bounded official Workspai documentation and architecture references.",
+        "modelDescription": "Search or page versioned Workspai knowledge without requiring an open workspace or network access. Use a query, exact document id, or nextOffset returned by the prior page. This is product documentation, not live project evidence or installed-command proof.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "read",
+          "workspai",
+          "documentation",
+          "knowledge"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "document": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "maxChars": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 16000
+            }
+          }
+        }
+      },
+      {
+        "name": "workspai_create_capabilities",
+        "toolReferenceName": "workspaiCreateCapabilities",
+        "displayName": "Workspai Create Catalog",
+        "userDescription": "Inspect executable Create kits and compatible modules without creating anything.",
+        "modelDescription": "Read the same bounded framework, kit, profile, and compatible-module catalog used by Workspai Create. Filter by category or natural-language query; pass an exact returned kit to inspect compatible modules. This is planning-only, not proof that a local generator or host toolchain is installed. It never creates or modifies a project; the Create controller retains explicit approval over execution.",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "read",
+          "workspai",
+          "create",
+          "architecture"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "all",
+                "backend",
+                "frontend",
+                "desktop",
+                "agent",
+                "gateway",
+                "extension",
+                "gaming"
+              ],
+              "default": "all"
+            },
+            "query": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "kit": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "moduleQuery": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
             }
           }
         }
@@ -3542,7 +3921,7 @@
     "prettier": "^3.2.5",
     "typescript": "^5.5.0",
     "vitest": "^4.0.7",
-    "workspai": "0.84.0"
+    "workspai": "0.86.0"
   },
   "overrides": {
     "cross-spawn": "^7.1.2",

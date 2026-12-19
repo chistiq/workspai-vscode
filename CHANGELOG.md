@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-19
+
+### Added
+
+- Prepare immutable CLI task-acceptance goals from Assistant Agent and Goal,
+  with one to sixteen language-neutral criteria, localized expected outcomes,
+  declared project checks, and per-criterion freshness-bound receipts.
+- Inspect and, after explicit approval, install or remove project-scoped native
+  prompt/pre-tool hooks for Codex, Claude Code, and Gemini CLI. Keep host
+  activation and model compliance explicitly unobserved.
+- Send complete multilingual task context to the CLI over bounded UTF-8 stdin
+  instead of placing user text in process arguments, preserving multiline
+  formatting up to the CLI's 4 KiB limit.
+- Contribute read-only Workspai Language Model Tools for task context, Graph
+  operations, project capabilities and lifecycle, pinned CLI help/catalog,
+  versioned product knowledge, and Create kits/modules to supported VS Code
+  agent sessions, including Copilot-harness sessions when extension tools are
+  enabled. Keep the legacy `@workspai` Chat Participant separate; it is not
+  supported by the Copilot harness.
+- Keep Workspai Assistant's richer scoped adapters separate from its public
+  read-only facade, while preserving access to enabled third-party VS Code and
+  MCP tools.
+- Use the CLI-authored agent capability packet by default on the pinned CLI,
+  validate its schema, byte budget, and digest, and map relevant action
+  bindings to existing Assistant tools without treating candidates as live
+  availability or authorization.
+
+### Changed
+
+- Pin the official Workspai CLI 0.86.0 runtime, matching package closure,
+  contracts, and Assistant knowledge snapshot. The extension compatibility
+  floor remains CLI 0.80.0.
+- Require the returned task-goal scope, immutable criteria, goal fingerprint,
+  status schema, and every passing project-check receipt to match the saved CLI
+  contract before Assistant reports task verification.
+- Block Agent and Goal session completion while a task-acceptance goal is open;
+  require a fresh matching verification after later source edits.
+
 ## [0.52.0] - 2026-12-16
 
 ### Added

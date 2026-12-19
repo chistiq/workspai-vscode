@@ -5,12 +5,21 @@ import { inspectStudioWorkspaceInventory } from './studioWorkspaceInventory.js';
 import { searchStudioPublicWeb } from './studioPublicWebSearch.js';
 import { buildStudioCliCatalog, buildStudioWorkspaiArchitecture } from './studioCliKnowledge.js';
 import { buildStudioWorkspaiKnowledge } from './studioWorkspaiKnowledge.js';
+import { STUDIO_AGENT_CAPABILITY_PACKET_MINIMUM_CLI_VERSION } from './studioAgentCapabilityPacket.js';
 import {
   STUDIO_LIFECYCLE_CHECK_NAME,
   type StudioGraphReadRequest,
   type StudioLifecyclePlanRequest,
   type StudioTaskContextRequest,
+  type StudioTaskAcceptancePlanRequest,
+  type StudioTaskAcceptanceVerifyRequest,
+  type StudioAgentEnforcementRequest,
 } from './studioWorkspaceIntelligenceReads.js';
+import {
+  agentEnforcementApprovalFingerprint,
+  parseStudioTaskAcceptanceDraft,
+  taskAcceptanceApprovalFingerprint,
+} from './studioCli085Features.js';
 import { studioWorkspaceImageTool } from './studioWorkspaceImage.js';
 import { studioAgentInstructionsTool } from './studioAgentInstructions.js';
 import { assistantSkillTools } from './assistantSkills.js';
@@ -233,6 +242,11 @@ export interface StudioAgentWorkspaiToolHost {
     signal?: AbortSignal;
   }): Promise<StudioAgentToolResult>;
   prepareTaskContext?(input: StudioTaskContextRequest): Promise<StudioAgentToolResult>;
+  planTaskAcceptanceGoal?(input: StudioTaskAcceptancePlanRequest): Promise<StudioAgentToolResult>;
+  verifyTaskAcceptanceGoal?(
+    input: StudioTaskAcceptanceVerifyRequest
+  ): Promise<StudioAgentToolResult>;
+  manageAgentEnforcement?(input: StudioAgentEnforcementRequest): Promise<StudioAgentToolResult>;
   planProjectLifecycle?(input: StudioLifecyclePlanRequest): Promise<StudioAgentToolResult>;
   inspectProjectCommands?(
     input: Pick<StudioGraphReadRequest, 'workspacePath' | 'projectPath' | 'project' | 'signal'>
@@ -1035,7 +1049,7 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
       name: 'prepare-workspai-task-context',
       title: 'Prepare task context',
       description:
-        'Read a compact route for a concrete project change. Pass a known project-relative path and exact project identity when needed. Use full only for additional grounding.' +
+        `Read task-scoped context for a concrete project change. With CLI ${STUDIO_AGENT_CAPABILITY_PACKET_MINIMUM_CLI_VERSION} or newer, the default is a capability packet containing the route, relevant tool bindings, effects, and observation limits; older pinned CLI versions return the compatible route view. Confirm candidate tools against the live tool catalog. Choose route for the smallest route-only response and full for additional grounding. Pass a known project-relative path and exact project identity when needed.` +
         (mode.canMutateWorkspace
           ? ' Set refreshIfStale once when the route recommends a refresh and Graph is essential. Refresh needs approval to write generated workspace metadata.'
           : ''),
@@ -1047,7 +1061,7 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
           task: { type: 'string', minLength: 1, maxLength: 4096 },
           path: { type: 'string', minLength: 1, maxLength: 2000 },
           limit: { type: 'integer', minimum: 1, maximum: 12 },
-          view: { type: 'string', enum: ['route', 'full'] },
+          view: { type: 'string', enum: ['route', 'full', 'capabilities'] },
           maxBytes: { type: 'integer', minimum: 1024, maximum: 24576 },
           ...(mode.canMutateWorkspace
             ? {
@@ -1111,6 +1125,349 @@ export function createStudioAgentWorkspaiToolRegistry(input: {
         });
       },
     });
+  }
+  if (
+    input.executionAuthority !== 'workspace' &&
+    input.host.planTaskAcceptanceGoal &&
+    mode.canMutateWorkspace
+  ) {
+    register({
+      name: 'plan-task-acceptance-goal',
+      title: 'Plan verified task acceptance',
+      description:
+        'Create an immutable, project-scoped task goal in the canonical Workspai workspace. Use for explicit or multi-outcome acceptance criteria after inspecting exact project names and declared checks. Preserve expected outcomes in the user’s language. Each criterion must use an exact declared project check or observation; arbitrary commands and prose are never treated as automated proof. This writes a small criteria artifact and requires user approval.',
+      inputSchema: {
+        type: 'object',
+        required: ['projects', 'summary', 'requirements'],
+        additionalProperties: false,
+        properties: {
+          projects: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 32,
+            uniqueItems: true,
+            items: { type: 'string', minLength: 1, maxLength: 200 },
+            description: 'Exact registered project names or ids returned by inspect-workspace.',
+          },
+          summary: { type: 'string', minLength: 1, maxLength: 500 },
+          requirements: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 16,
+            items: {
+              type: 'object',
+              required: ['id', 'expected', 'verification'],
+              additionalProperties: false,
+              properties: {
+                id: { type: 'string', pattern: '^[a-z][a-z0-9_-]{0,63}$' },
+                expected: { type: 'string', minLength: 1, maxLength: 500 },
+                verification: {
+                  oneOf: [
+                    {
+                      type: 'object',
+                      required: ['kind'],
+                      properties: { kind: { const: 'observation' } },
+                      additionalProperties: false,
+                    },
+                    {
+                      type: 'object',
+                      required: ['kind', 'project', 'name'],
+                      properties: {
+                        kind: { const: 'project-check' },
+                        project: { type: 'string', minLength: 1, maxLength: 160 },
+                        name: { type: 'string', pattern: STUDIO_LIFECYCLE_CHECK_NAME },
+                        path: { type: 'string', maxLength: 500 },
+                      },
+                      additionalProperties: false,
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+      activity: 'change',
+      risk: 'guarded-write',
+      authorize(raw, context) {
+        const value = asRecord(raw);
+        const projects = stringArray(value.projects, 'projects');
+        if (typeof value.summary !== 'string' || !Array.isArray(value.requirements)) {
+          throw new Error('Task acceptance requires a summary and criteria.');
+        }
+        const task = parseStudioTaskAcceptanceDraft(value.summary, value.requirements);
+        const fingerprint = taskAcceptanceApprovalFingerprint({
+          workspacePath: context.workspacePath,
+          ...(context.projectPath ? { projectPath: context.projectPath } : {}),
+          projects,
+          ...task,
+        });
+        return {
+          risk: 'guarded-write',
+          requiresUserApproval: true,
+          approval: {
+            fingerprint,
+            title: 'Create a verified task acceptance contract?',
+            summary: `Record ${task.requirements.length} immutable acceptance criteria for ${projects.join(', ')}: ${task.summary}`,
+            cwd: context.workspacePath,
+            scope: 'workspace',
+            reasons: [
+              `Task summary: ${task.summary}`,
+              ...task.requirements.map((criterion) => {
+                const verification = criterion.verification;
+                const method =
+                  verification.kind === 'project-check'
+                    ? `${verification.project} · ${verification.name}${verification.path ? ` · ${verification.path}` : ''}`
+                    : 'observation (not machine-verifiable)';
+                return `${criterion.id}: ${criterion.expected} · ${method}`;
+              }),
+              'This writes canonical .workspai task evidence. Declared project checks may run project scripts after a separate one-time verification approval.',
+            ],
+            execution: 'once',
+            allowedExecutions: ['once'],
+          },
+        };
+      },
+      execute(raw, context) {
+        const value = asRecord(raw);
+        const projects = stringArray(value.projects, 'projects');
+        const task = parseStudioTaskAcceptanceDraft(value.summary, value.requirements);
+        const fingerprint = taskAcceptanceApprovalFingerprint({
+          workspacePath: context.workspacePath,
+          ...(context.projectPath ? { projectPath: context.projectPath } : {}),
+          projects,
+          ...task,
+        });
+        if (context.approval?.fingerprint !== fingerprint) {
+          throw new Error(
+            'Task acceptance creation requires approval for these exact criteria and projects.'
+          );
+        }
+        return input.host.planTaskAcceptanceGoal!({
+          projects,
+          ...task,
+          workspacePath: context.workspacePath,
+          ...optionalScope(context),
+          signal: context.signal,
+        });
+      },
+    });
+  }
+  if (input.executionAuthority !== 'workspace' && input.host.verifyTaskAcceptanceGoal) {
+    register({
+      name: 'verify-task-acceptance-goal',
+      title: 'Verify task acceptance criteria',
+      description:
+        'Run or inspect the CLI receipts for one existing task goal. Use only its exact goal id and optionally one criterion id. A normal verification runs only CLI-declared project checks and requires one-time approval. noRun=true reads existing receipts without running checks. Only state=verified with all criteria passed proves completion; observation and missing criteria remain incomplete.',
+      inputSchema: {
+        type: 'object',
+        required: ['goalId'],
+        additionalProperties: false,
+        properties: {
+          goalId: { type: 'string', pattern: '^goal-[A-Za-z0-9._-]{3,90}$' },
+          criterion: { type: 'string', pattern: '^[a-z][a-z0-9_-]{0,63}$' },
+          noRun: { type: 'boolean' },
+        },
+      },
+      activity: 'verify',
+      risk: 'invasive',
+      authorize(raw, context) {
+        const value = asRecord(raw);
+        if (value.noRun === true) {
+          return { risk: 'read' };
+        }
+        if (
+          typeof value.goalId !== 'string' ||
+          !/^goal-[A-Za-z0-9._-]{3,90}$/u.test(value.goalId)
+        ) {
+          throw new Error('A valid task-goal id is required.');
+        }
+        const fingerprint = crypto
+          .createHash('sha256')
+          .update(
+            JSON.stringify([
+              context.workspacePath,
+              context.projectPath ?? '',
+              value.goalId,
+              value.criterion ?? '',
+            ]),
+            'utf8'
+          )
+          .digest('hex');
+        return {
+          risk: 'invasive',
+          approval: {
+            fingerprint,
+            title: 'Run declared task verification checks?',
+            summary: `Verify task acceptance goal ${value.goalId} using its saved project-check criteria.`,
+            cwd: context.workspacePath,
+            scope: context.projectPath ? 'project' : 'workspace',
+            reasons: [
+              'Verification executes only check names already declared by the selected project manifests.',
+            ],
+            execution: 'once',
+            allowedExecutions: ['once'],
+          },
+        };
+      },
+      execute(raw, context) {
+        const value = asRecord(raw);
+        const goalId = typeof value.goalId === 'string' ? value.goalId : '';
+        if (!goalId) {
+          throw new Error('A task-goal id is required.');
+        }
+        if (value.noRun !== true) {
+          const fingerprint = crypto
+            .createHash('sha256')
+            .update(
+              JSON.stringify([
+                context.workspacePath,
+                context.projectPath ?? '',
+                goalId,
+                value.criterion ?? '',
+              ]),
+              'utf8'
+            )
+            .digest('hex');
+          if (context.approval?.fingerprint !== fingerprint) {
+            throw new Error('Task verification requires approval for this goal and criterion.');
+          }
+        }
+        return input.host.verifyTaskAcceptanceGoal!({
+          goalId,
+          ...(typeof value.criterion === 'string' ? { criterion: value.criterion } : {}),
+          ...(value.noRun === true ? { noRun: true } : {}),
+          workspacePath: context.workspacePath,
+          ...optionalScope(context),
+          signal: context.signal,
+        });
+      },
+    });
+  }
+  if (input.host.manageAgentEnforcement) {
+    register({
+      name: 'inspect-agent-enforcement',
+      title: 'Inspect native agent-hook configuration',
+      description:
+        'Read Workspai-owned native prompt/pre-tool hook configuration for an exact registered project. Supported hosts: Codex, Claude Code, and Gemini CLI. Installed configuration does not prove that the host loaded or activated hooks, and cannot prove model compliance. VS Code Copilot uses the extension’s own task route and is not supported by this native pre-tool installer.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          forAgent: { type: 'string', enum: ['all', 'codex', 'claude', 'gemini'] },
+          project: { type: 'string', minLength: 1, maxLength: 2000 },
+        },
+      },
+      activity: 'inspect',
+      risk: 'read',
+      execute(raw, context) {
+        const value = asRecord(raw);
+        return input.host.manageAgentEnforcement!({
+          operation: 'status',
+          forAgent: (typeof value.forAgent === 'string' ? value.forAgent : 'all') as NonNullable<
+            StudioAgentEnforcementRequest['forAgent']
+          >,
+          ...(typeof value.project === 'string' ? { project: value.project } : {}),
+          workspacePath: context.workspacePath,
+          ...optionalScope(context),
+          signal: context.signal,
+        });
+      },
+    });
+    if (input.executionAuthority !== 'workspace') {
+      register({
+        name: 'manage-agent-enforcement',
+        title: 'Manage native agent hooks',
+        description:
+          'Explicitly install or remove Workspai-owned native prompt/pre-tool hooks for an exact registered project. Supported hosts: Codex, Claude Code, and Gemini CLI. This changes host configuration and always requires one-time user approval. Never infer host activation or model compliance from installed configuration; the CLI reports activation as not-observed. VS Code Copilot uses the extension’s own task route and is not supported by this native pre-tool installer.',
+        inputSchema: {
+          type: 'object',
+          required: ['operation'],
+          additionalProperties: false,
+          properties: {
+            operation: { type: 'string', enum: ['install', 'uninstall'] },
+            forAgent: { type: 'string', enum: ['all', 'codex', 'claude', 'gemini'] },
+            project: { type: 'string', minLength: 1, maxLength: 2000 },
+          },
+        },
+        activity: 'change',
+        risk: 'invasive',
+        authorize(raw, context) {
+          const value = asRecord(raw);
+          if (!['install', 'uninstall'].includes(String(value.operation))) {
+            throw new Error(
+              'Choose install or uninstall. Use inspect-agent-enforcement to read status.'
+            );
+          }
+          const operation =
+            value.operation === 'install' || value.operation === 'uninstall'
+              ? value.operation
+              : undefined;
+          if (!operation) {
+            throw new Error('Choose install or uninstall.');
+          }
+          const forAgent = typeof value.forAgent === 'string' ? value.forAgent : 'all';
+          if (!['all', 'codex', 'claude', 'gemini'].includes(forAgent)) {
+            throw new Error('Choose a supported native host.');
+          }
+          const fingerprint = agentEnforcementApprovalFingerprint({
+            workspacePath: context.workspacePath,
+            ...(context.projectPath ? { projectPath: context.projectPath } : {}),
+            ...(typeof value.project === 'string' ? { project: value.project } : {}),
+            operation,
+            forAgent,
+          });
+          return {
+            risk: 'invasive',
+            approval: {
+              fingerprint,
+              title: `${operation === 'install' ? 'Install' : 'Remove'} Workspai-owned agent hooks?`,
+              summary: `${operation} native hooks for ${forAgent} in ${typeof value.project === 'string' ? `registered project ${value.project}` : 'the selected canonical project'}.`,
+              cwd: context.projectPath ?? context.workspacePath,
+              scope: 'project',
+              reasons: [
+                'This changes host configuration files. Existing non-Workspai entries are preserved by the CLI adapter.',
+              ],
+              execution: 'once',
+              allowedExecutions: ['once'],
+            },
+          };
+        },
+        execute(raw, context) {
+          const value = asRecord(raw);
+          const operation =
+            value.operation === 'install' || value.operation === 'uninstall'
+              ? value.operation
+              : undefined;
+          if (!operation) {
+            throw new Error('Choose install or uninstall.');
+          }
+          const forAgent = (
+            typeof value.forAgent === 'string' ? value.forAgent : 'all'
+          ) as NonNullable<StudioAgentEnforcementRequest['forAgent']>;
+          const fingerprint = agentEnforcementApprovalFingerprint({
+            workspacePath: context.workspacePath,
+            ...(context.projectPath ? { projectPath: context.projectPath } : {}),
+            ...(typeof value.project === 'string' ? { project: value.project } : {}),
+            operation,
+            forAgent,
+          });
+          if (context.approval?.fingerprint !== fingerprint) {
+            throw new Error(
+              'Changing native agent hooks requires approval for this project, host, and operation.'
+            );
+          }
+          return input.host.manageAgentEnforcement!({
+            operation,
+            forAgent,
+            ...(typeof value.project === 'string' ? { project: value.project } : {}),
+            workspacePath: context.workspacePath,
+            ...optionalScope(context),
+            signal: context.signal,
+          });
+        },
+      });
+    }
   }
   if (input.host.planProjectLifecycle) {
     register({

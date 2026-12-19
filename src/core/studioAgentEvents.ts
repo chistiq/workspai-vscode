@@ -199,7 +199,7 @@ export type StudioAgentPersistedSession = {
       name: string;
       path: string;
     };
-    kind: 'release-readiness' | 'dependency-security' | 'test-coverage';
+    kind: 'release-readiness' | 'dependency-security' | 'test-coverage' | 'task';
     summary: string;
     scope: {
       kind: 'workspace' | 'project' | 'project-set';

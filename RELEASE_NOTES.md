@@ -1,5 +1,50 @@
 # Release Notes
 
+## v0.53.0 (December 19, 2026)
+
+**Publication status: Prepared for publication.**
+
+This release is validated against Workspai CLI 0.86.0. Workspai CLI 0.80.0+
+remains the compatibility floor.
+
+- Use task-acceptance goals in Assistant Agent or Goal for requests with
+  independent acceptance outcomes. After approval, the CLI stores immutable,
+  project-scoped criteria and can run only the selected projects' declared
+  checks. Each passing result needs a matching fresh receipt; observations and
+  model prose do not count as machine verification.
+- Verify a whole task or one criterion at a time. Review each criterion's
+  status and source freshness; incomplete, unavailable, stale, or observation
+  evidence keeps the goal incomplete. Agent and Goal cannot complete a session
+  with an open task-acceptance goal or after source edits made since its last
+  verification.
+- Route complete multilingual task text through bounded UTF-8 stdin. User text
+  no longer has to be placed in command-line arguments.
+- Inspect and optionally manage native prompt/pre-tool hooks for Codex, Claude
+  Code, and Gemini CLI with explicit approval. Hook configuration does not
+  establish that a host loaded it or that a model followed it. These CLI hooks
+  do not configure VS Code's Copilot harness. Copilot sessions can use the
+  extension's contributed read-only tools when enabled; use Workspai Assistant
+  for its scoped execution and approval flow.
+- Contribute read-only Workspai Language Model Tools for supported VS Code agent
+  sessions, including Copilot-harness sessions when extension tools are enabled.
+  The legacy `@workspai` Chat Participant is a separate Local-harness
+  compatibility feature and is not supported by the Copilot harness. Keep
+  source mutation and command execution inside Workspai Assistant's scope and
+  approval path.
+- Use the CLI-authored capability packet as the default task context on CLI
+  0.86.0. Validate its mirrored schema, bounded UTF-8 size, and canonical
+  digest before mapping task-relevant candidates to existing Assistant tools.
+  Keep live host/MCP tools available and apply the existing scope and approval
+  rules; a declared capability does not prove availability or permission.
+- Use the pinned Workspai CLI 0.86.0 runtime, its official dependency closure,
+  updated contracts, and matching Assistant documentation snapshot.
+
+```bash
+npm install -g workspai@0.86.0
+```
+
+[Full release notes](https://github.com/chistiq/workspai-vscode/blob/main/releases/RELEASE_NOTES_v0.53.0.md)
+
 ## v0.52.0 (December 16, 2026)
 
 **Publication status: Published.**

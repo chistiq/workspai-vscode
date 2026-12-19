@@ -219,4 +219,4 @@ Thanks for using RapidKit! This release brings us closer to seamless FastAPI and
 
 ---
 
-[View Full Changelog](../../CHANGELOG.md) | [View All Releases](../)
+[View Full Changelog](../CHANGELOG.md) | [View All Releases](./)

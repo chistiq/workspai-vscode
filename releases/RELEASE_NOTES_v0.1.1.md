@@ -93,4 +93,4 @@ Please report any issues or suggestions on the GitHub repository. Your feedback 
 
 ---
 
-**Changelog:** Full changelog is available in [CHANGELOG.md](CHANGELOG.md)
+**Changelog:** Full changelog is available in [CHANGELOG.md](../CHANGELOG.md)

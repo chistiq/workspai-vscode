@@ -1,8 +1,5 @@
 export type NpmContractSupportMode =
-  | 'runtime-consumed'
-  | 'evidence-consumed'
-  | 'schema-guarded'
-  | 'mirrored-reserved';
+  'runtime-consumed' | 'evidence-consumed' | 'schema-guarded' | 'mirrored-reserved';
 
 export type NpmContractSupportEntry = {
   contractPath: string;
@@ -550,6 +547,27 @@ export const NPM_CONTRACT_SUPPORT_MATRIX: NpmContractSupportEntry[] = [
       'Validates the CLI route, selected project, byte budget and integrity before exposing scoped discovery and verification suggestions.',
   },
   {
+    contractPath: 'workspace-intelligence/agent-capability-catalog.v1.json',
+    mode: 'runtime-consumed',
+    extensionSurface: 'Model-neutral capability bindings for Studio task routing',
+    usage:
+      'Validates the canonical capability descriptor schema used by task-scoped packets; capability declarations remain distinct from live host registration, authorization and execution.',
+  },
+  {
+    contractPath: 'workspace-intelligence/agent-capability-packet.v1.json',
+    mode: 'runtime-consumed',
+    extensionSurface: 'Automatic and explicit task capability discovery in Workspai Assistant',
+    usage:
+      'On compatible pinned CLI versions, validates the CLI-authored route, capability bindings, bounded budget and RFC 8785 payload digest before adding relevant tool candidates to model context; older pins retain the route view.',
+  },
+  {
+    contractPath: 'workspace-intelligence/agent-action-receipt.v1.json',
+    mode: 'schema-guarded',
+    extensionSurface: 'Observed capability invocation receipt compatibility boundary',
+    usage:
+      'Preserves the CLI receipt schema for observed invocations without synthesizing extension-side claims about host delivery, authorization, verification or task completion.',
+  },
+  {
     contractPath: 'workspace-intelligence/agent-reports-index.v1.json',
     mode: 'evidence-consumed',
     extensionSurface: 'Canonical agent evidence read order and blocker index',
@@ -937,7 +955,7 @@ export const NPM_CONTRACT_SUPPORT_MATRIX: NpmContractSupportEntry[] = [
     mode: 'runtime-consumed',
     extensionSurface: 'Assistant and Studio bounded-goal planning',
     usage:
-      'Creates durable release-readiness, dependency-security, and test-coverage goals with explicit scope, constraints, baselines, and completion criteria.',
+      'Creates durable release-readiness, dependency-security, test-coverage, and task-acceptance goals. Task goals bind immutable multilingual acceptance criteria to declared project checks or explicitly non-verified observations.',
   },
   {
     contractPath: 'workspace-intelligence/verified-goal-status.v1.json',

@@ -1,7 +1,7 @@
 import surface from '../../contracts/runtime-command-surface.v1.json';
 
 export const STUDIO_INTELLIGENCE_USAGE_HINT =
-  'Use the prepared project task route when provided. Request prepare-workspai-task-context when missing or when you have a new source path. Follow live source locators and pass exact check selectors to plan-project-lifecycle. Expand Graph IDs with query-workspace-graph and the supplied revision. Use canonicalWorkspace for a scoped Graph read when approved. In Agent, when structured recovery calls for a stale refresh and Graph is necessary, retry once with refreshIfStale through the approval prompt. Continue live source inspection if unavailable. Resolve work from the selected project root and report only checks observed after the last edit.';
+  'When a compatible CLI supplies an agent capability packet, use its selected project, action bindings, effects and lifecycle guidance to route the current task; older pinned CLIs return the compatible route view. Confirm suggested Studio tools with search-studio-tools and host/MCP tools with list-host-tools. A declared capability or support value does not establish host availability, permission, invocation, verification or model compliance. Keep all existing approval and scope rules; use other native, language, editor, browser, MCP and project tools whenever they fit better. Request prepare-workspai-task-context when task context is missing or a new source path changes the route. Follow live source locators and pass exact check selectors to plan-project-lifecycle. Expand Graph IDs with query-workspace-graph and the supplied revision. Use canonicalWorkspace for a scoped Graph read when approved. In Agent, when structured recovery calls for a stale refresh and Graph is necessary, retry once with refreshIfStale through the approval prompt. Continue live source inspection if unavailable. Resolve work from the selected project root and report only checks observed after the last edit.';
 
 export const STUDIO_INTELLIGENCE_KNOWLEDGE = {
   reference:
@@ -34,7 +34,15 @@ export const STUDIO_INTELLIGENCE_KNOWLEDGE = {
     {
       need: 'First actions for a project change',
       tool: 'prepare-workspai-task-context',
-      scope: 'Exact source project and an optional known relative path.',
+      scope:
+        'Exact source project and an optional known relative path; prefers the bounded capability packet on compatible CLI and falls back to the route view on older pinned CLI.',
+    },
+    {
+      need: 'Smallest route-only context',
+      tool: 'prepare-workspai-task-context',
+      view: 'route',
+      scope:
+        'Exact source project; use when the capability descriptors are unnecessary or a compact route is preferred.',
     },
     {
       need: 'Closest manifest-backed verification for a newly discovered path',

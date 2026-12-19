@@ -244,7 +244,7 @@ describe('service timeout config', () => {
       data: {
         version: '1.0.0',
         lastUpdated: '2026-01-01T00:00:00.000Z',
-        repository: 'https://github.com/chistiq/rapidkit-examples',
+        repository: 'https://github.com/chistiq/workspai-examples',
         workspaces: [],
       },
     });
@@ -263,7 +263,7 @@ describe('service timeout config', () => {
       data: {
         version: '1.1.0',
         lastUpdated: '2026-08-08T00:00:00.000Z',
-        repository: 'https://github.com/chistiq/rapidkit-examples',
+        repository: 'https://github.com/chistiq/workspai-examples',
         workspaces: [
           {
             id: 'quickstart',

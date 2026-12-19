@@ -2,6 +2,7 @@ export const VERIFIED_GOAL_KINDS = [
   'release-readiness',
   'dependency-security',
   'test-coverage',
+  'task',
 ] as const;
 
 export type VerifiedGoalKind = (typeof VERIFIED_GOAL_KINDS)[number];
@@ -67,6 +68,82 @@ export type VerifiedGoalContractPayload = {
     latestReport: string;
   };
 };
+
+export type VerifiedTaskCriterionPayload = {
+  id: string;
+  expected: string;
+  verification:
+    | { kind: 'observation' }
+    | { kind: 'project-check'; project: string; name: string; path?: string };
+};
+
+function parseTaskCriteria(value: unknown): value is {
+  kind: 'task';
+  requirements: VerifiedTaskCriterionPayload[];
+} {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const criteria = value as Record<string, unknown>;
+  if (
+    criteria.kind !== 'task' ||
+    Object.keys(criteria).some((key) => key !== 'kind' && key !== 'requirements') ||
+    !Array.isArray(criteria.requirements) ||
+    criteria.requirements.length < 1 ||
+    criteria.requirements.length > 16
+  ) {
+    return false;
+  }
+  const ids = new Set<string>();
+  for (const raw of criteria.requirements) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return false;
+    }
+    const requirement = raw as Record<string, unknown>;
+    if (
+      Object.keys(requirement).some((key) => !['id', 'expected', 'verification'].includes(key)) ||
+      typeof requirement.id !== 'string' ||
+      !/^[a-z][a-z0-9_-]{0,63}$/u.test(requirement.id) ||
+      ids.has(requirement.id) ||
+      typeof requirement.expected !== 'string' ||
+      !requirement.expected.trim() ||
+      requirement.expected.length > 500 ||
+      /\p{Cc}/u.test(requirement.expected) ||
+      !requirement.verification ||
+      typeof requirement.verification !== 'object' ||
+      Array.isArray(requirement.verification)
+    ) {
+      return false;
+    }
+    ids.add(requirement.id);
+    const verification = requirement.verification as Record<string, unknown>;
+    if (verification.kind === 'observation') {
+      if (Object.keys(verification).length !== 1) {
+        return false;
+      }
+      continue;
+    }
+    if (
+      verification.kind !== 'project-check' ||
+      Object.keys(verification).some((key) => !['kind', 'project', 'name', 'path'].includes(key)) ||
+      typeof verification.project !== 'string' ||
+      !verification.project.trim() ||
+      verification.project.length > 160 ||
+      typeof verification.name !== 'string' ||
+      !verification.name.trim() ||
+      !/^(?:(?:make|package-script)\/)?[A-Za-z0-9][A-Za-z0-9:_-]{0,79}$/u.test(verification.name) ||
+      (verification.path !== undefined &&
+        (typeof verification.path !== 'string' ||
+          !verification.path ||
+          verification.path.length > 500 ||
+          /[\\:\p{Cc}]/u.test(verification.path) ||
+          verification.path.split('/').some((part) => !part || part === '.' || part === '..')))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const RELEASE_PATTERN =
   /\b(?:release|ship|production[- ]ready|readiness)\b|(?:\u{622}\u{645}\u{627}\u{62f}\u{647}|\u{645}\u{647}\u{6cc}\u{627}).{0,24}(?:\u{627}\u{646}\u{62a}\u{634}\u{627}\u{631}|\u{631}\u{6cc}\u{644}\u{6cc}\u{632})|(?:\u{627}\u{646}\u{62a}\u{634}\u{627}\u{631}|\u{631}\u{6cc}\u{644}\u{6cc}\u{632}).{0,24}(?:\u{622}\u{645}\u{627}\u{62f}\u{647}|\u{645}\u{647}\u{6cc}\u{627})/iu;
@@ -258,6 +335,7 @@ export function parseVerifiedGoalContract(value: unknown): VerifiedGoalContractP
     typeof constraints.requireTests !== 'boolean' ||
     !goal.criteria ||
     typeof goal.criteria !== 'object' ||
+    (goal.kind === 'task' && !parseTaskCriteria(goal.criteria)) ||
     !baseline ||
     typeof baseline.measuredAt !== 'string' ||
     !['percent', 'blocking-vulnerabilities', 'gates', 'unknown'].includes(String(baseline.unit)) ||
@@ -278,11 +356,35 @@ export function parseVerifiedGoalContract(value: unknown): VerifiedGoalContractP
 export type VerifiedGoalStatusPayload = {
   schemaVersion?: string;
   goalId: string;
+  goalFingerprint?: string;
+  workspacePath?: string;
   state: string;
   attempt?: number;
   progress?: { message?: string };
   blockingReasons?: string[];
-  checks?: unknown[];
+  checks?: Array<{
+    id: string;
+    label?: string;
+    expected: string;
+    status: 'passed' | 'failed' | 'blocked' | 'missing' | 'skipped';
+    actual: string;
+    message?: string;
+    evidencePath?: string;
+    receipt?: {
+      kind: 'project-check';
+      project: string;
+      name: string;
+      manifest: string;
+      cwd: string;
+      inputs: string[];
+      startedAt: string;
+      finishedAt: string;
+      exitCode: number | null;
+      sourceBefore: string;
+      sourceAfter: string | null;
+      pythonInterpreterSource?: string;
+    };
+  }>;
   artifactPath?: string;
 };
 
@@ -305,6 +407,96 @@ export function parseVerifiedGoalVerifyResult(value: unknown): {
     record.goal && typeof record.goal === 'object' && !Array.isArray(record.goal)
       ? parseVerifiedGoalContract(record.goal)
       : undefined;
+  if (goal?.kind === 'task') {
+    const rawChecks = status.checks;
+    const requirements = (goal.criteria as { requirements: VerifiedTaskCriterionPayload[] })
+      .requirements;
+    const expectedById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
+    const seen = new Set<string>();
+    if (
+      !Array.isArray(rawChecks) ||
+      rawChecks.length !== expectedById.size ||
+      rawChecks.some((check) => {
+        if (!check || typeof check !== 'object' || Array.isArray(check)) {
+          return true;
+        }
+        const candidate = check as Record<string, unknown>;
+        const expected =
+          typeof candidate.id === 'string' ? expectedById.get(candidate.id) : undefined;
+        if (
+          !expected ||
+          seen.has(expected.id) ||
+          candidate.expected !== expected.expected ||
+          typeof candidate.actual !== 'string' ||
+          !['passed', 'failed', 'blocked', 'missing', 'skipped'].includes(String(candidate.status))
+        ) {
+          return true;
+        }
+        seen.add(expected.id);
+        if (expected.verification.kind === 'observation') {
+          return candidate.status === 'passed' || candidate.receipt !== undefined;
+        }
+        if (candidate.receipt === undefined) {
+          return candidate.status === 'passed';
+        }
+        if (
+          !candidate.receipt ||
+          typeof candidate.receipt !== 'object' ||
+          Array.isArray(candidate.receipt)
+        ) {
+          return true;
+        }
+        const receipt = candidate.receipt as Record<string, unknown>;
+        const validReceipt =
+          receipt.kind === 'project-check' &&
+          receipt.project === expected.verification.project &&
+          receipt.name === expected.verification.name &&
+          typeof receipt.manifest === 'string' &&
+          receipt.manifest.length > 0 &&
+          !/[\\:\p{Cc}]/u.test(receipt.manifest) &&
+          !receipt.manifest.split('/').some((part) => part === '..') &&
+          typeof receipt.cwd === 'string' &&
+          receipt.cwd.length > 0 &&
+          !/[\\:\p{Cc}]/u.test(receipt.cwd) &&
+          !receipt.cwd.split('/').some((part) => part === '..') &&
+          Array.isArray(receipt.inputs) &&
+          receipt.inputs.every(
+            (entry) =>
+              typeof entry === 'string' &&
+              entry.length > 0 &&
+              !/[\\:\p{Cc}]/u.test(entry) &&
+              !entry.split('/').some((part) => part === '..')
+          ) &&
+          typeof receipt.startedAt === 'string' &&
+          !Number.isNaN(Date.parse(receipt.startedAt)) &&
+          typeof receipt.finishedAt === 'string' &&
+          !Number.isNaN(Date.parse(receipt.finishedAt)) &&
+          (receipt.exitCode === null || Number.isInteger(receipt.exitCode)) &&
+          /^[a-f0-9]{64}$/u.test(String(receipt.sourceBefore)) &&
+          (receipt.sourceAfter === null || /^[a-f0-9]{64}$/u.test(String(receipt.sourceAfter)));
+        if (!validReceipt) {
+          return true;
+        }
+        return (
+          candidate.status === 'passed' &&
+          (receipt.exitCode !== 0 || receipt.sourceAfter !== receipt.sourceBefore)
+        );
+      })
+    ) {
+      throw new Error(
+        'Workspai CLI returned task verification checks that do not match the saved criteria.'
+      );
+    }
+    if (
+      seen.size !== expectedById.size ||
+      (status.state === 'verified' &&
+        rawChecks.some((check) => (check as Record<string, unknown>).status !== 'passed'))
+    ) {
+      throw new Error(
+        'Workspai CLI returned a verified task state without every criterion passing.'
+      );
+    }
+  }
   return {
     ...(goal ? { goal } : {}),
     status: status as unknown as VerifiedGoalStatusPayload,

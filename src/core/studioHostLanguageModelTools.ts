@@ -49,18 +49,29 @@ function disabledHostTools(): Set<string> {
 }
 
 function registeredStudioHostLanguageModelTools(): StudioHostLanguageModelToolInfo[] {
-  return [...vscode.lm.tools]
-    .filter((tool) => typeof tool.name === 'string' && tool.name.trim().length > 0)
-    .map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      tags: [...tool.tags],
-      ...(tool.inputSchema && typeof tool.inputSchema === 'object'
-        ? { inputSchema: tool.inputSchema as Record<string, unknown> }
-        : {}),
-      readLike: isReadLikeHostLanguageModelTool(tool.tags),
-    }))
-    .sort((left, right) => left.name.localeCompare(right.name));
+  return (
+    [...vscode.lm.tools]
+      // Workspai publishes a small read-only tool surface for other VS Code
+      // agent sessions. The Workspai Assistant has richer scoped adapters for
+      // the same capabilities; exposing both here creates duplicate choices
+      // and can route the Assistant back through its own public facade.
+      .filter(
+        (tool) =>
+          typeof tool.name === 'string' &&
+          tool.name.trim().length > 0 &&
+          !tool.name.startsWith('workspai_')
+      )
+      .map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        tags: [...tool.tags],
+        ...(tool.inputSchema && typeof tool.inputSchema === 'object'
+          ? { inputSchema: tool.inputSchema as Record<string, unknown> }
+          : {}),
+        readLike: isReadLikeHostLanguageModelTool(tool.tags),
+      }))
+      .sort((left, right) => left.name.localeCompare(right.name))
+  );
 }
 
 export function listStudioHostLanguageModelTools(): StudioHostLanguageModelToolInfo[] {

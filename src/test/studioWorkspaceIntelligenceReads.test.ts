@@ -522,8 +522,7 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
           'context',
           '--project',
           f.project,
-          '--task',
-          'Add a focused regression test',
+          '--task-stdin',
           '--for-agent',
           'generic',
           '--limit',
@@ -533,6 +532,7 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
           '--path',
           'handler.ts',
         ],
+        stdin: 'Add a focused regression test',
       })
     );
     expect(

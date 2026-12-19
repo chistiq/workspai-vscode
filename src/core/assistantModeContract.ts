@@ -27,6 +27,7 @@ const CONTRACTS: Record<WorkspaiAssistantMode, WorkspaiAssistantModeContract> = 
       'update-task-ledger',
       'inspect-cli-help',
       'inspect-cli-commands',
+      'inspect-agent-enforcement',
       'inspect-project-commands',
       'inspect-project-agent-entry',
       'prepare-workspai-task-context',
@@ -81,6 +82,9 @@ const CONTRACTS: Record<WorkspaiAssistantMode, WorkspaiAssistantModeContract> = 
       'complete-dependency-transaction',
       'verify-blocker',
       'verify-goal',
+      'plan-task-acceptance-goal',
+      'verify-task-acceptance-goal',
+      'manage-agent-enforcement',
     ],
   },
   ask: {
@@ -94,6 +98,7 @@ const CONTRACTS: Record<WorkspaiAssistantMode, WorkspaiAssistantModeContract> = 
     toolNames: [
       'inspect-cli-help',
       'inspect-cli-commands',
+      'inspect-agent-enforcement',
       'inspect-project-commands',
       'inspect-project-agent-entry',
       'prepare-workspai-task-context',
@@ -140,6 +145,7 @@ const CONTRACTS: Record<WorkspaiAssistantMode, WorkspaiAssistantModeContract> = 
     toolNames: [
       'inspect-cli-help',
       'inspect-cli-commands',
+      'inspect-agent-enforcement',
       'inspect-project-commands',
       'inspect-project-agent-entry',
       'prepare-workspai-task-context',
@@ -189,6 +195,7 @@ const CONTRACTS: Record<WorkspaiAssistantMode, WorkspaiAssistantModeContract> = 
       'update-task-ledger',
       'inspect-cli-help',
       'inspect-cli-commands',
+      'inspect-agent-enforcement',
       'inspect-project-commands',
       'inspect-project-agent-entry',
       'prepare-workspai-task-context',
@@ -238,6 +245,9 @@ const CONTRACTS: Record<WorkspaiAssistantMode, WorkspaiAssistantModeContract> = 
       'inspect-remediation-plan',
       'execute-remediation-step',
       'verify-goal',
+      'plan-task-acceptance-goal',
+      'verify-task-acceptance-goal',
+      'manage-agent-enforcement',
     ],
   },
 };

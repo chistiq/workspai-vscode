@@ -1,6 +1,6 @@
 # Workspai UI surface guide
 
-> Extension 0.51.2 · Workspai CLI 0.80.0+
+> Extension 0.53.0 · Workspai CLI 0.86.0 · minimum compatible CLI 0.80.0
 
 This guide documents the current user-facing surfaces. It is a review aid for
 maintainers; it is not a second command reference.
@@ -42,6 +42,10 @@ The Dashboard is the evidence and operations surface.
 | Graph     | Relationships, evidence paths, changes, and impact |
 | Project   | Selected-project status and actions                |
 | Library   | Workspaces, kits, modules, and reusable resources  |
+
+The **Review Changes** Dashboard entry is currently disabled in the UI. Its
+retained implementation is documented separately and is not an available
+workflow in this release.
 
 Every card must identify its scope. Missing or stale evidence must remain
 visible as missing/stale instead of being rendered as passed.

@@ -8,7 +8,7 @@ you already have or create a new project from chat.
 
 [**Install Workspai for VS Code**](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode) · [Getting started](docs/GETTING_STARTED.md) · [Documentation](https://www.workspai.dev/)
 
-[![Marketplace version](https://img.shields.io/visual-studio-marketplace/v/rapidkit.rapidkit-vscode?style=flat-square&color=00CFC1)](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode) [![License: MIT](https://img.shields.io/badge/License-MIT-111827?style=flat-square)](LICENSE)
+[![Visual Studio Marketplace version](https://vsmarketplacebadges.dev/version-short/rapidkit.rapidkit-vscode.svg)](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode) [![Workspai CLI on npm](https://img.shields.io/npm/v/workspai?style=flat-square&label=npm)](https://www.npmjs.com/package/workspai) [![License: MIT](https://img.shields.io/badge/License-MIT-111827?style=flat-square)](LICENSE)
 
 ## Install and try your first task
 
@@ -79,6 +79,13 @@ Settings on the extension host.
 
 Inline suggestions are opt-in in User Settings. The Assistant can also use supported
 VS Code and MCP tools within the host's permissions.
+
+VS Code agent sessions can use Workspai's read-only `workspai_*` Language Model
+Tools when the host supports extension tools and they are enabled in its tool
+picker. These tools are separate from the legacy `@workspai` Chat Participant:
+that API is not supported by the Copilot harness, and Local-harness support is
+scheduled for removal in February 2027. See [Assistant tools and CLI access](docs/ASSISTANT_TOOLS.md)
+and [VS Code's migration guidance](https://code.visualstudio.com/docs/agent-customization/migrate-customizations).
 
 Open a failed Test Explorer case in Assistant, or use the Workspai view menu
 to select an Assistant profile, open a Git worktree, and schedule workspace

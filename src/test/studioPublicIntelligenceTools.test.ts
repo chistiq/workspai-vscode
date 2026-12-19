@@ -88,7 +88,7 @@ describe('Workspai public VS Code intelligence tools', () => {
     expect(mock.inventory).toHaveBeenCalledWith('/open/workspace');
     expect(mock.graph).not.toHaveBeenCalled();
     registration.dispose();
-    expect(mock.dispose).toHaveBeenCalledTimes(2);
+    expect(mock.dispose).toHaveBeenCalledTimes(manifest.contributes.languageModelTools.length);
   });
 
   it('requires an unambiguous open folder instead of guessing from the active editor or accessing arbitrary paths', async () => {

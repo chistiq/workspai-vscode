@@ -2,12 +2,14 @@
 
 <!-- WORKSPAI:CLI-RELEASE-POLICY:START -->
 
-> Extension 0.52.0 · verified with Workspai CLI 0.84.0 · minimum compatible CLI 0.80.0
+> Extension 0.53.0 · verified with Workspai CLI 0.86.0 · minimum compatible CLI 0.80.0
 
 <!-- WORKSPAI:CLI-RELEASE-POLICY:END -->
 
 Workspai helps people and AI tools understand and change the same workspace
 using a shared model, graph, health evidence, and verification loop.
+
+[Connect a model](#configure-an-ai-provider) · [Assistant](#assistant-conversations-and-coding) · [Create a project](#create-a-project) · [Dashboard](#use-the-dashboard) · [Install](#install) · [Troubleshooting](#troubleshooting)
 
 ## What you need
 
@@ -100,6 +102,40 @@ Longer conversations retain bounded historical excerpts when the active context
 is compacted. Excerpts identify truncation and omitted entries; current execution
 receipts control destinations, approvals, changes and pending checks. Saved
 request history remains available when an omitted detail matters.
+
+### Verifiable task criteria and native agent hooks
+
+For a task with several independently checkable outcomes, **Agent** or **Goal**
+can prepare an immutable task-acceptance goal before editing. Review and approve
+the exact project scope and criteria. Keep criterion IDs short and language
+independent; write the summary and expected outcomes in the language of the
+request. Each criterion must use a check already declared by that project or an
+observation. Workspai never treats a model statement as a check result.
+
+After the change, **Verify task acceptance criteria** runs only the named checks
+declared by the selected project, with one-time approval. It records a separate
+receipt for each criterion and rechecks source freshness before reusing prior
+evidence. A task is machine-verified only when every criterion has a passing
+receipt. Observation-only criteria remain missing in CLI evidence; use them as
+human review notes, not as proof of a verified task.
+
+When Agent or Goal creates a task-acceptance contract, Studio blocks session
+completion until that exact goal is verified. A later source edit in the same
+unfinished session requires a new verification.
+
+The original task reaches the CLI through bounded UTF-8 stdin rather than a
+shell-interpolated argument. CLI 0.85.0+ accepts up to 4 KiB, including
+multilingual text. Requests beyond that limit are not silently truncated.
+
+**Inspect native agent hooks** reports Workspai-owned hook configuration for
+Codex, Claude Code, and Gemini CLI. **Manage native agent hooks** can install or
+remove those entries after one-time approval. Installation is opt-in and
+project-scoped. A status of `installed` describes configuration on disk; host
+trust, loading, activation, and model compliance remain `not-observed`. VS Code
+Copilot does not use this CLI pre-tool installer. In Copilot sessions, enable
+the contributed read-only Workspai tools in the host tool picker. Use Workspai
+Assistant for its own scoped execution and approval flow; the two tool surfaces
+are separate.
 
 ### Existing projects and file review
 
@@ -235,13 +271,28 @@ responses use approved interactions; the Assistant must observe the resulting
 page before reporting an outcome. These observations are a limited recent
 history, not a complete network trace or an application test suite.
 
-Compatible VS Code agents can also use Workspai's contributed read-only tools:
-**Workspai Workspace Inventory** (`#workspaiInventory`) and **Workspai Graph Search**
-(`#workspaiGraph`). Enable them in the host agent's tool picker when needed. They
-accept one open filesystem folder; with several folders open, provide its exact
-path or unique name. These tools do not create, adopt or edit projects. Graph reads
-use the CLI's freshness behavior and may refresh its derived Graph cache. Their
-availability and selection in another agent depend on that host's tool support.
+Supported VS Code agent sessions can also use Workspai's contributed read-only
+Language Model Tools: workspace inventory, Graph search, task context, project
+agent entry, project commands, lifecycle planning, installed CLI command catalog
+and help, product knowledge, and the Create kit/module catalog. In the Copilot
+harness, enable Workspai's extension tools in the active session's tool picker.
+Project tools require one open filesystem folder; with several folders open,
+provide its exact path or unique name. Supply an exact registered project when
+the workspace contains more than one project. These public tools never execute
+project commands or edit source. Graph reads use the CLI's freshness behavior
+and may refresh its derived Graph cache. Installed help and command inventory
+use the extension's exact pinned CLI runtime; bundled catalog and knowledge
+reads remain available offline. Their availability and selection depend on the
+active host's support and settings. Workspai Assistant has richer internal
+tools for approved execution, source changes, terminal work, and host-tool
+discovery; those are not delegated through the public read-only facade.
+Task-context tools accept requests in any language, preserve newlines, and
+enforce the CLI's 4096-byte UTF-8 input limit without truncation.
+
+The `@workspai` Chat Participant is a separate legacy integration. It is not
+supported in the Copilot harness; VS Code retains its API only for Local-harness
+compatibility, which is scheduled for removal in February 2027. See [VS Code's
+migration guidance](https://code.visualstudio.com/docs/agent-customization/migrate-customizations).
 
 ### Test failures, profiles, worktrees, and automations
 
@@ -287,7 +338,7 @@ Open the menu in the Workspai view title to find these workflows.
 3. Optional: install the CLI when you also want terminal access:
 
    ```bash
-   npm install -g workspai@0.84.0
+   npm install -g workspai@0.86.0
    workspai --version
    ```
 
@@ -304,10 +355,11 @@ retrieval evidence without installing dependencies or running repository code.
 See [Analyze Repo](./REPOSITORY_ANALYSIS.md) for the evidence, cache, and safety
 boundaries.
 
-The separate Dashboard **Review Changes** tab is temporarily hidden.
+The separate Dashboard **Review Changes** tab is currently disabled in the UI.
 Its retained working-tree comparison and CLI evidence workflow is documented in
-[Review Changes](./REVIEW_CHANGES.md). File review inside Assistant chats,
-including Keep/Restore controls, remains available.
+[Review Changes](./REVIEW_CHANGES.md); that guide describes the retained
+implementation, not a workflow available in this release. File review inside
+Assistant chats, including Keep/Restore controls, remains available.
 
 ## Start with a workspace
 

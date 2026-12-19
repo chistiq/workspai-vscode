@@ -1031,6 +1031,16 @@ function promptForTurn(
             'Before starting any repair or feature work, inspect the existing Workspace Intelligence evidence (Doctor, Readiness, Analyze, Dependency Graph) through inspect-evidence and query-workspace-graph. Use these pre-generated artifacts to understand the workspace model, dependency structure, and health posture — they provide faster and more accurate context than raw source inspection alone.',
             'Follow the CLI-authored canonical agent read order. Read INDEX first, then an active Goal Pack, bounded workspace context, and the relevant generated operational Skill. Use bounded graph search for missing proof; never preload full Model or Graph exports unless the task explicitly requires a complete export.',
             'When the session includes a verified goal, treat its scope, constraints, baseline, and criteria as the authoritative definition of done. Continue until verify-goal returns state=verified; a plausible patch, higher metric, or successful single command is not completion.',
+            ...(context.tools.some((tool) => tool.name === 'plan-task-acceptance-goal')
+              ? [
+                  'For a user request with explicit acceptance criteria or multiple independently verifiable outcomes, use plan-task-acceptance-goal before source edits after confirming exact project membership and declared checks. Keep expected outcomes in the user’s language. The tool writes an immutable CLI task contract only after user approval. After implementation call verify-task-acceptance-goal and report every criterion status; only the CLI’s verified state with all criteria passed is proof. Observation, missing, failed, blocked, or skipped criteria stay incomplete.',
+                ]
+              : []),
+            ...(context.tools.some((tool) => tool.name === 'inspect-agent-enforcement')
+              ? [
+                  'Use inspect-agent-enforcement only when the user asks about native Codex, Claude Code, or Gemini CLI hooks. Installed hook entries are configuration evidence only: host activation and model compliance remain not-observed. Any install or uninstall requires explicit approval; VS Code Copilot uses the extension’s task route, not the native CLI pre-tool gate.',
+                ]
+              : []),
             'Verified goals are resumable transactions. Never weaken their target, disable required build/tests, enable force, or permit breaking changes unless the durable goal contract already authorizes it.',
             'Never delegate a resolvable step to the operator. Never claim completion while governed verification is required and still blocking.',
             'Treat .workspai reports as generated evidence: never patch them directly. Run their governed producer, then continue through every downstream gate required by the refreshed blocker.',
@@ -1317,8 +1327,7 @@ export class ContractStudioAgentModelAdapter implements StudioAgentModelAdapter 
   private attachmentContext?: { role: 'user'; content: string; images: AIImageContent[] };
   private pendingResolution: StudioAgentModelResolution | undefined;
   private pendingToolCall:
-    | { callId: string; name: string; input: Record<string, unknown> }
-    | undefined;
+    { callId: string; name: string; input: Record<string, unknown> } | undefined;
 
   constructor(
     private readonly objective: string,

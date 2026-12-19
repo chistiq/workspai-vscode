@@ -80,7 +80,7 @@ export async function cloneExampleWorkspace(
     }
 
     vscode.window.showInformationMessage(`🔄 Cloning ${example.title}...`);
-    const cloneSource = example.cloneUrl || 'https://github.com/chistiq/rapidkit-examples';
+    const cloneSource = example.cloneUrl || 'https://github.com/chistiq/workspai-examples';
 
     const terminal = runShellCommandInTerminal({
       name: `Clone ${example.name}`,
