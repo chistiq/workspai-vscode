@@ -2,7 +2,7 @@
 
 ## v0.53.1 (December 20, 2026)
 
-**Publication status: Prepared for publication.**
+**Publication status: Published.**
 
 This patch keeps the existing RapidKit Marketplace publisher and clarifies the
 Workspai product name, model/provider search keywords.

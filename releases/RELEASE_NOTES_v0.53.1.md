@@ -12,7 +12,7 @@
 
 # Workspai VS Code v0.53.1
 
-Prepared December 20, 2026. **Publication status: Prepared for publication.**
+Published December 20, 2026. **Publication status: Published.**
 
 This patch keeps the existing rapidkit.rapidkit-vscode Marketplace identity.
 The display name now identifies Workspai as an AI coding agent with Workspace
