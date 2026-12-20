@@ -18,7 +18,7 @@ async function runCommand(command, args) {
 }
 
 exports.run = async function run() {
-  const extensionId = process.env.WORKSPAI_SMOKE_EXTENSION_ID || 'chistiq.workspai-vscode';
+  const extensionId = process.env.WORKSPAI_SMOKE_EXTENSION_ID || 'rapidkit.rapidkit-vscode';
   const extension = vscode.extensions.getExtension(extensionId);
   assert.ok(extension, `Expected packaged extension to be discoverable: ${extensionId}`);
 

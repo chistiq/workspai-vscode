@@ -15,70 +15,6 @@ const receiptPath = path.join(repositoryRoot, '.workspai-cli-local.json');
 const args = process.argv.slice(2);
 const releaseOnly = args.includes('--release-only');
 const localOnly = args.includes('--local-only');
-const allPublishers = args.includes('--all-publishers');
-const explicitPublisherProfile = args.includes('--publisher-profile');
-const publisherProfilesPath = path.join(repositoryRoot, 'releases', 'publisher-profiles.v1.json');
-const publisherProfilesDocument = JSON.parse(fs.readFileSync(publisherProfilesPath, 'utf8'));
-const publisherProfiles = publisherProfilesDocument.profiles;
-
-if (
-  publisherProfilesDocument.schemaVersion !== 'workspai-vscode-marketplace-publisher-profiles.v1' ||
-  !publisherProfiles ||
-  typeof publisherProfiles !== 'object'
-) {
-  throw new Error('Marketplace publisher profile configuration is invalid.');
-}
-
-function publisherProfileArgument() {
-  const index = args.indexOf('--publisher-profile');
-  return index >= 0 ? (args[index + 1] ?? '') : publisherProfilesDocument.defaultProfileId;
-}
-
-const defaultPublisherProfile = publisherProfiles[publisherProfilesDocument.defaultProfileId];
-const selectedPublisherProfileId = publisherProfileArgument();
-const selectedPublisherProfile = publisherProfiles[selectedPublisherProfileId];
-
-if (!defaultPublisherProfile || !selectedPublisherProfile) {
-  throw new Error(
-    `Unknown Marketplace publisher profile: ${selectedPublisherProfileId || '(empty)'}.`
-  );
-}
-
-if (allPublishers && explicitPublisherProfile) {
-  throw new Error('Choose either --all-publishers or --publisher-profile, not both.');
-}
-if (allPublishers && (!releaseOnly || localOnly)) {
-  throw new Error('--all-publishers requires --release-only.');
-}
-
-for (const [profileId, profile] of Object.entries(publisherProfiles)) {
-  const expectedMarketplaceId = `${profile.publisher}.${profile.name}`;
-  if (
-    !/^[a-z0-9][a-z0-9-]*$/.test(profile.publisher) ||
-    !/^[a-z0-9][a-z0-9-]*$/.test(profile.name) ||
-    profile.marketplaceId !== expectedMarketplaceId ||
-    !/^[a-z0-9][a-z0-9-]*$/.test(profile.artifactPrefix) ||
-    typeof profile.publisherDisplayName !== 'string' ||
-    profile.publisherDisplayName.trim().length === 0 ||
-    typeof profile.displayName !== 'string' ||
-    profile.displayName.trim().length === 0
-  ) {
-    throw new Error(`Marketplace publisher profile is invalid: ${profileId}.`);
-  }
-}
-
-const displayNames = Object.values(publisherProfiles).map((profile) => profile.displayName);
-if (new Set(displayNames).size !== displayNames.length) {
-  throw new Error('Marketplace publisher profiles must use unique display names.');
-}
-
-if (
-  extensionPackage.publisher !== defaultPublisherProfile.publisher ||
-  extensionPackage.name !== defaultPublisherProfile.name ||
-  extensionPackage.displayName !== defaultPublisherProfile.displayName
-) {
-  throw new Error('The canonical package.json identity drifted from its publisher profile.');
-}
 
 if (releaseOnly && localOnly) {
   throw new Error('Choose either --release-only or --local-only, not both.');
@@ -87,74 +23,6 @@ if (releaseOnly && localOnly) {
 function cliArgument() {
   const index = args.indexOf('--cli');
   return index >= 0 ? (args[index + 1] ?? '') : '';
-}
-
-function withPublisherProfile(profile, action) {
-  const packageJsonPath = path.join(repositoryRoot, 'package.json');
-  const readmePath = path.join(repositoryRoot, 'README.md');
-  const originalPackageJson = fs.readFileSync(packageJsonPath);
-  const originalReadme = fs.readFileSync(readmePath);
-  const currentPackageJson = JSON.parse(originalPackageJson.toString('utf8'));
-  if (
-    `${currentPackageJson.publisher}.${currentPackageJson.name}` !==
-    defaultPublisherProfile.marketplaceId
-  ) {
-    throw new Error(
-      'Refusing to apply a secondary publisher profile over a non-canonical manifest.'
-    );
-  }
-
-  const sourceReadme = originalReadme.toString('utf8');
-  const sourceTitle = '# Workspai — AI Coding Agent & Workspace Intelligence for VS Code';
-  const profileTitle = `# ${profile.displayName} for VS Code`;
-  const sourcePublisherLinks =
-    '[**Install from Chistiq**](https://marketplace.visualstudio.com/items?itemName=chistiq.workspai-vscode) · ' +
-    '[RapidKit listing](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode)';
-  const profilePublisherLink =
-    `[**Install from ${profile.publisherDisplayName}**]` +
-    `(https://marketplace.visualstudio.com/items?itemName=${profile.marketplaceId})`;
-  if (!sourceReadme.includes(sourceTitle) || !sourceReadme.includes(sourcePublisherLinks)) {
-    throw new Error('Could not find the canonical title and Marketplace links in README.md.');
-  }
-  const variantReadme = Object.values(publisherProfiles).reduce(
-    (readme, candidate) => readme.replaceAll(candidate.marketplaceId, profile.marketplaceId),
-    sourceReadme
-      .replace(sourceTitle, profileTitle)
-      .replace(sourcePublisherLinks, profilePublisherLink)
-  );
-  if (
-    !variantReadme.includes(`itemName=${profile.marketplaceId}`) ||
-    Object.values(publisherProfiles).some(
-      (candidate) =>
-        candidate.marketplaceId !== profile.marketplaceId &&
-        variantReadme.includes(candidate.marketplaceId)
-    )
-  ) {
-    throw new Error('Could not rewrite the canonical Marketplace links for the selected profile.');
-  }
-
-  const variantPackageJson = {
-    ...currentPackageJson,
-    publisher: profile.publisher,
-    name: profile.name,
-    displayName: profile.displayName,
-  };
-  let manifestMayNeedRestore = false;
-  let readmeMayNeedRestore = false;
-  try {
-    manifestMayNeedRestore = true;
-    fs.writeFileSync(packageJsonPath, `${JSON.stringify(variantPackageJson, null, 2)}\n`);
-    readmeMayNeedRestore = true;
-    fs.writeFileSync(readmePath, variantReadme);
-    return action();
-  } finally {
-    if (readmeMayNeedRestore) {
-      fs.writeFileSync(readmePath, originalReadme);
-    }
-    if (manifestMayNeedRestore) {
-      fs.writeFileSync(packageJsonPath, originalPackageJson);
-    }
-  }
 }
 
 function runNode(scriptArgs, env = process.env) {
@@ -223,7 +91,7 @@ function withPinnedReleaseContracts(action) {
   }
 }
 
-function packageArtifact({ channel, output, cliVersion, extensionId }) {
+function packageArtifact({ channel, output, cliVersion }) {
   const environment = {
     ...process.env,
     WORKSPAI_VSIX_CHANNEL: channel,
@@ -243,8 +111,6 @@ function packageArtifact({ channel, output, cliVersion, extensionId }) {
     output,
     '--channel',
     channel,
-    '--expected-extension-id',
-    extensionId,
   ];
   if (cliVersion) {
     inspectArgs.push('--cli-version', cliVersion);
@@ -293,20 +159,19 @@ function restoreReleaseCliRuntime() {
   runNode(['scripts/build-bundled-cli-runtime.mjs', '--release']);
 }
 
-function packageRelease(profile = selectedPublisherProfile) {
+function packageRelease() {
   withPinnedReleaseContracts(() => {
     withoutEmbeddedCliRuntime(() => {
       packageArtifact({
         channel: 'release',
-        output: `${profile.artifactPrefix}-${extensionPackage.version}.vsix`,
-        extensionId: profile.marketplaceId,
+        output: `rapidkit-vscode-${extensionPackage.version}.vsix`,
       });
     });
   });
   restoreReleaseCliRuntime();
 }
 
-function packageLocal(profile = selectedPublisherProfile) {
+function packageLocal() {
   const syncArgs = ['scripts/sync-local-cli-candidate.mjs'];
   const requestedCli = cliArgument();
   if (requestedCli) {
@@ -320,8 +185,7 @@ function packageLocal(profile = selectedPublisherProfile) {
     packageArtifact({
       channel: 'local-candidate',
       cliVersion,
-      output: `${profile.artifactPrefix}-${extensionPackage.version}-local-cli-${safeCliVersion}.vsix`,
-      extensionId: profile.marketplaceId,
+      output: `rapidkit-vscode-${extensionPackage.version}-local-cli-${safeCliVersion}.vsix`,
     });
   } finally {
     // The packaged copy keeps its explicit local-vsix authorization. Restore
@@ -331,52 +195,25 @@ function packageLocal(profile = selectedPublisherProfile) {
   }
 }
 
-function packageSelectedProfile() {
-  withPublisherProfile(selectedPublisherProfile, () => {
-    if (localOnly) {
-      packageLocal();
-    } else if (releaseOnly) {
-      packageRelease();
-    } else {
-      const failures = [];
-      try {
-        packageRelease();
-      } catch (error) {
-        failures.push(error);
-        console.error(
-          `Release VSIX failed: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      try {
-        packageLocal();
-      } catch (error) {
-        failures.push(error);
-        console.error(
-          `Local VSIX failed: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      if (failures.length > 0) {
-        throw new AggregateError(failures, 'One or more VSIX variants failed to package.');
-      }
-    }
-  });
-}
-
-if (allPublishers) {
+if (localOnly) {
+  packageLocal();
+} else if (releaseOnly) {
+  packageRelease();
+} else {
   const failures = [];
-  for (const profile of Object.values(publisherProfiles)) {
-    try {
-      withPublisherProfile(profile, () => packageRelease(profile));
-    } catch (error) {
-      failures.push(error);
-      console.error(
-        `${profile.marketplaceId} VSIX failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
+  try {
+    packageRelease();
+  } catch (error) {
+    failures.push(error);
+    console.error(`Release VSIX failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  try {
+    packageLocal();
+  } catch (error) {
+    failures.push(error);
+    console.error(`Local VSIX failed: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (failures.length > 0) {
-    throw new AggregateError(failures, 'One or more publisher VSIX artifacts failed to package.');
+    throw new AggregateError(failures, 'One or more VSIX variants failed to package.');
   }
-} else {
-  packageSelectedProfile();
 }

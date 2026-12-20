@@ -97,10 +97,10 @@ function validatePackageScripts(repoRoot, errors) {
     'package:ci':
       'corepack npm run check:cli-release-policy && corepack npm run check:english-text && node scripts/package-vsix-variants.mjs --release-only && corepack npm run smoke:cli-first-run',
     'smoke:vsix-artifact':
-      'node scripts/inspect-vsix-artifact.mjs --artifact workspai-vscode-${npm_package_version}.vsix',
+      'node scripts/inspect-vsix-artifact.mjs --artifact rapidkit-vscode-${npm_package_version}.vsix',
     'release:audit-gate': 'node scripts/npm-audit-gate.mjs --level high',
     'publish:ci':
-      'corepack npm run publish:guard && vsce publish --packagePath workspai-vscode-${npm_package_version}.vsix',
+      'corepack npm run publish:guard && vsce publish --packagePath rapidkit-vscode-${npm_package_version}.vsix',
   };
 
   for (const [scriptName, expected] of Object.entries(requiredScripts)) {

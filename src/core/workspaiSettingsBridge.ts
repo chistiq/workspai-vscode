@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 
-import { getCurrentExtensionId } from '../utils/constants';
 import { resetModelSelectionCache } from './aiModelSelection';
 import {
   getAIProviderDefinition,
@@ -223,7 +222,8 @@ export async function setWorkspaiCustomAIConfig(input: {
 }
 
 export async function openWorkspaiExtensionSettings(): Promise<void> {
-  const extensionId = getCurrentExtensionId();
-  const settingsQuery = `@ext:${extensionId} workspai`;
-  await vscode.commands.executeCommand('workbench.action.openSettings', settingsQuery);
+  await vscode.commands.executeCommand(
+    'workbench.action.openSettings',
+    '@ext:rapidkit.rapidkit-vscode workspai'
+  );
 }

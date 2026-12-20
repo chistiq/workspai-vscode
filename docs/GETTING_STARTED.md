@@ -2,7 +2,7 @@
 
 <!-- WORKSPAI:CLI-RELEASE-POLICY:START -->
 
-> Extension 0.53.0 · verified with Workspai CLI 0.86.0 · minimum compatible CLI 0.80.0
+> Extension 0.53.1 · verified with Workspai CLI 0.86.0 · minimum compatible CLI 0.80.0
 
 <!-- WORKSPAI:CLI-RELEASE-POLICY:END -->
 

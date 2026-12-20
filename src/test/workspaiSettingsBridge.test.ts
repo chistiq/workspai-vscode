@@ -222,7 +222,7 @@ describe('workspaiSettingsBridge', () => {
 
     expect(mockExecuteCommand).toHaveBeenCalledWith(
       'workbench.action.openSettings',
-      '@ext:chistiq.workspai-vscode workspai'
+      '@ext:rapidkit.rapidkit-vscode workspai'
     );
   });
   it('binds saves to their explicit provider even after selection changes', async () => {

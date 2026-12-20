@@ -5,35 +5,11 @@
 
 import * as vscode from 'vscode';
 
-const DEFAULT_EXTENSION_ID = 'chistiq.workspai-vscode';
-const DEFAULT_MARKETPLACE_URL =
-  'https://marketplace.visualstudio.com/items?itemName=chistiq.workspai-vscode';
-let currentExtensionId = DEFAULT_EXTENSION_ID;
-
-export function configureCurrentExtensionIdentity(extensionId: string): void {
-  const normalizedId = extensionId.trim().toLowerCase();
-  if (!/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(normalizedId)) {
-    throw new Error('VS Code provided an invalid extension identifier.');
-  }
-  currentExtensionId = normalizedId;
-}
-
-export function getCurrentExtensionId(): string {
-  return currentExtensionId;
-}
-
-export function getCurrentExtensionMarketplaceUrl(): string {
-  if (currentExtensionId === DEFAULT_EXTENSION_ID) {
-    return DEFAULT_MARKETPLACE_URL;
-  }
-  return `https://marketplace.visualstudio.com/items?itemName=${encodeURIComponent(currentExtensionId)}`;
-}
-
 /**
  * Get the current extension version dynamically from package.json
  */
 export function getExtensionVersion(): string {
-  const extension = vscode.extensions.getExtension(currentExtensionId);
+  const extension = vscode.extensions.getExtension('rapidkit.rapidkit-vscode');
   const version = extension?.packageJSON?.version;
   return typeof version === 'string' && version.trim() ? version.trim() : 'unknown';
 }
@@ -42,14 +18,10 @@ export function getExtensionVersion(): string {
  * Extension metadata
  */
 export const EXTENSION = {
-  get ID(): string {
-    return currentExtensionId;
-  },
+  ID: 'rapidkit.rapidkit-vscode',
   NAME: 'Workspai',
-  get PUBLISHER(): string {
-    return currentExtensionId.split('.')[0] ?? 'chistiq';
-  },
-};
+  PUBLISHER: 'rapidkit',
+} as const;
 
 /**
  * Marker file signatures (aligned with rapidkit-npm package)
@@ -72,7 +44,5 @@ export const URLS = {
   DOCS: 'https://www.workspai.dev/learn',
   TROUBLESHOOTING: 'https://www.workspai.dev/learn/workspace-doctor',
   GITHUB: 'https://github.com/chistiq/workspai-vscode',
-  get MARKETPLACE(): string {
-    return getCurrentExtensionMarketplaceUrl();
-  },
-};
+  MARKETPLACE: 'https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode',
+} as const;

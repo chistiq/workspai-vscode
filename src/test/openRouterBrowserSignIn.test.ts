@@ -13,7 +13,7 @@ function beginSignIn(overrides: Partial<Parameters<typeof connectOpenRouterInBro
   const acceptKey = vi.fn(async (_key: string) => true);
   const result = connectOpenRouterInBrowser({
     signal: controller.signal,
-    editorUri: 'vscode://chistiq.workspai-vscode/ai-models/openrouter',
+    editorUri: 'vscode://rapidkit.rapidkit-vscode/ai-models/openrouter',
     externalCallback: async (url) => url.href,
     openBrowser: async (url) => {
       resolveBrowserUrl(new URL(url));
@@ -69,7 +69,7 @@ describe('OpenRouter browser sign-in', () => {
       expect(response.status).toBe(200);
       expect(response.headers.get('referrer-policy')).toBe('no-referrer');
       const landing = await response.text();
-      expect(landing).toContain('vscode://chistiq.workspai-vscode/ai-models/openrouter');
+      expect(landing).toContain('vscode://rapidkit.rapidkit-vscode/ai-models/openrouter');
       expect(landing).not.toMatch(/fake-auth-code-123|sk-or-v1/);
       expect(landing).not.toContain(callback.searchParams.get('state'));
       await expect(signIn.result).resolves.toEqual({ status: 'connected' });

@@ -168,8 +168,6 @@ artifacts, or formatting churn with a product change.
 - [`docs/COMMAND_SURFACE_AUDIT.md`](docs/COMMAND_SURFACE_AUDIT.md) records
   extension/CLI command boundaries.
 - [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and `releases/` preserve version history.
-- [`releases/PUBLISHER_PROFILES.md`](releases/PUBLISHER_PROFILES.md) documents
-  how to package both Marketplace publisher identities from the same source.
 
 Historical release documents may contain old product names and commands. Mark
 archival files clearly; do not copy their instructions into current docs.

@@ -1,5 +1,17 @@
 # Release Notes
 
+## v0.53.1 (December 20, 2026)
+
+**Publication status: Prepared for publication.**
+
+This patch keeps the existing RapidKit Marketplace publisher and clarifies the
+Workspai product name, model/provider search keywords.
+
+This release is validated against Workspai CLI 0.86.0. Workspai CLI 0.80.0+
+remains the compatibility floor.
+
+[Full release notes](https://github.com/chistiq/workspai-vscode/blob/main/releases/RELEASE_NOTES_v0.53.1.md)
+
 ## v0.53.0 (December 19, 2026)
 
 **Publication status: Published.**
@@ -1714,8 +1726,7 @@ Improved readability of Maximize and Lite/Full view toggle buttons in header:
 
 ## Links
 
-- 📦 [VS Code Marketplace — Chistiq](https://marketplace.visualstudio.com/items?itemName=chistiq.workspai-vscode)
-- 📦 [VS Code Marketplace — RapidKit listing](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode)
+- 📦 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=rapidkit.rapidkit-vscode)
 - 🐙 [GitHub Repository](https://github.com/chistiq/workspai-vscode)
 - 📚 [Documentation](https://www.workspai.com/)
 - 🚀 [npm Package](https://www.npmjs.com/package/rapidkit)

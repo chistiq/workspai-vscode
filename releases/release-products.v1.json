@@ -8,7 +8,7 @@
       "releaseNotesPattern": "releases/RELEASE_NOTES_v{version}.md",
       "repository": "chistiq/workspai-vscode",
       "tagTemplate": "v{version}",
-      "upgradeCommand": "code --install-extension chistiq.workspai-vscode --force"
+      "upgradeCommand": "code --install-extension rapidkit.rapidkit-vscode --force"
     }
   }
 }
