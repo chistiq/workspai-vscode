@@ -206,7 +206,12 @@ export interface AIModelToolDefinition {
   inputSchema?: Record<string, unknown>;
 }
 
-export type AIModelToolActionResponse = { toolTransport?: 'json'; fallback?: boolean } & (
+export type AIModelToolActionResponse = {
+  toolTransport?: 'json';
+  fallback?: boolean;
+  inputTokens?: number;
+  tokenUsageSource?: 'provider' | 'estimated';
+} & (
   | {
       type: 'tool';
       modelId: string;
@@ -220,7 +225,25 @@ export type AIModelToolActionResponse = { toolTransport?: 'json'; fallback?: boo
 
 const jsonOnlyLanguageModels = new WeakSet<vscode.LanguageModelChat>();
 
+export class AIModelContextBudgetError extends Error {
+  readonly code = 'workspai.model-context-budget-exceeded';
+
+  constructor(
+    readonly modelId: string,
+    readonly measuredInputTokens: number,
+    readonly maxInputTokens: number
+  ) {
+    super(
+      `Prompt has too many tokens for model ${modelId}: ${measuredInputTokens} measured input tokens against a ${maxInputTokens}-token limit. Compact the request before retrying.`
+    );
+    this.name = 'AIModelContextBudgetError';
+  }
+}
+
 function isRetryableToolModelError(error: unknown): boolean {
+  if (error instanceof AIModelContextBudgetError) {
+    return true;
+  }
   if (isAIProviderQuotaExhausted(error)) {
     return true;
   }
@@ -380,6 +403,56 @@ export async function requestAIModelToolAction(
     tools.length === 1
       ? vscode.LanguageModelChatToolMode.Required
       : vscode.LanguageModelChatToolMode.Auto;
+  const exposedTools = tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+  }));
+
+  const measureInputTokens = async (
+    candidateModel: vscode.LanguageModelChat,
+    requestMessages: vscode.LanguageModelChatMessage[],
+    nativeTools: AIModelToolDefinition[]
+  ): Promise<number | undefined> => {
+    if (typeof candidateModel.countTokens !== 'function') {
+      return undefined;
+    }
+    try {
+      const messageTokenCounts = await Promise.all(
+        requestMessages.map((message) =>
+          waitForProvider(() => candidateModel.countTokens(message, requestTokenSource.token))
+        )
+      );
+      if (!messageTokenCounts.every((count) => Number.isSafeInteger(count) && count >= 0)) {
+        return undefined;
+      }
+      const messageTokens = messageTokenCounts.reduce((total, count) => total + count, 0);
+      const toolTokens = nativeTools.length
+        ? await waitForProvider(() =>
+            candidateModel.countTokens(JSON.stringify(nativeTools), requestTokenSource.token)
+          )
+        : 0;
+      if (
+        !Number.isSafeInteger(toolTokens) ||
+        toolTokens < 0 ||
+        !Number.isSafeInteger(messageTokens + toolTokens + nativeTools.length * 8)
+      ) {
+        return undefined;
+      }
+      // Tool definitions are passed outside the message list in native mode;
+      // include their serialized token count plus a small per-definition wire
+      // allowance because VS Code does not expose the provider's exact schema
+      // envelope tokenizer.
+      return messageTokens + toolTokens + nativeTools.length * 8;
+    } catch (error) {
+      if (requestTokenSource.token.isCancellationRequested) {
+        throw error;
+      }
+      // Token counting is advisory. If a provider cannot count a message, the
+      // normal request path and its context-limit recovery remain authoritative.
+      return undefined;
+    }
+  };
 
   try {
     if (!candidates.length) {
@@ -396,6 +469,7 @@ export async function requestAIModelToolAction(
       const modelId = languageModelSelectionIdentifier(candidateModel);
       const fallback = modelId !== languageModelSelectionIdentifier(model);
       let text = '';
+      let measuredInputTokensForResponse: number | undefined;
       try {
         if (requestTokenSource.token.isCancellationRequested) {
           throw new Error('AI tool request was cancelled.');
@@ -411,32 +485,48 @@ export async function requestAIModelToolAction(
           jsonOnlyLanguageModels.has(candidateModel);
         let correction: string | undefined;
         const send = (json: boolean) => {
-          attempts++;
-          return waitForProvider(() =>
-            candidateModel.sendRequest(
-              json
-                ? toLmMessages(
-                    jsonToolMessages(
-                      correction
-                        ? [...safeMessages, { role: 'user', content: correction }]
-                        : safeMessages,
-                      tools
-                    )
-                  )
-                : lmMessages,
-              json
-                ? {}
-                : {
-                    justification: 'Resolve the Workspai user request through governed tools.',
-                    tools: tools.map((tool) => ({
-                      name: tool.name,
-                      description: tool.description,
-                      ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
-                    })),
-                    toolMode,
-                  },
-              requestTokenSource.token
-            )
+          const requestMessages = json
+            ? toLmMessages(
+                jsonToolMessages(
+                  correction
+                    ? [...safeMessages, { role: 'user', content: correction }]
+                    : safeMessages,
+                  tools
+                )
+              )
+            : lmMessages;
+          return measureInputTokens(candidateModel, requestMessages, json ? [] : exposedTools).then(
+            (measuredInputTokens) => {
+              measuredInputTokensForResponse = measuredInputTokens;
+              const maxInputTokens = candidateModel.maxInputTokens;
+              if (
+                measuredInputTokens !== undefined &&
+                Number.isSafeInteger(maxInputTokens) &&
+                maxInputTokens > 0
+              ) {
+                const safetyMargin = Math.min(
+                  2_048,
+                  Math.max(32, Math.ceil(maxInputTokens * 0.02))
+                );
+                if (measuredInputTokens > Math.max(0, maxInputTokens - safetyMargin)) {
+                  throw new AIModelContextBudgetError(modelId, measuredInputTokens, maxInputTokens);
+                }
+              }
+              attempts++;
+              return waitForProvider(() =>
+                candidateModel.sendRequest(
+                  requestMessages,
+                  json
+                    ? {}
+                    : {
+                        justification: 'Resolve the Workspai user request through governed tools.',
+                        tools: exposedTools,
+                        toolMode,
+                      },
+                  requestTokenSource.token
+                )
+              );
+            }
           );
         };
         let response: vscode.LanguageModelChatResponse;
@@ -564,6 +654,12 @@ export async function requestAIModelToolAction(
               type: 'tool',
               modelId,
               attempts,
+              ...(measuredInputTokensForResponse !== undefined
+                ? {
+                    inputTokens: measuredInputTokensForResponse,
+                    tokenUsageSource: 'estimated' as const,
+                  }
+                : {}),
               ...(fallback ? { fallback: true } : {}),
               ...(jsonTransport ? { toolTransport: 'json' as const } : {}),
               ...calls[0],
@@ -585,6 +681,12 @@ export async function requestAIModelToolAction(
                 type: 'tool',
                 modelId,
                 attempts,
+                ...(measuredInputTokensForResponse !== undefined
+                  ? {
+                      inputTokens: measuredInputTokensForResponse,
+                      tokenUsageSource: 'estimated' as const,
+                    }
+                  : {}),
                 ...(fallback ? { fallback: true } : {}),
                 toolTransport: 'json',
                 callId: randomUUID(),
@@ -596,6 +698,12 @@ export async function requestAIModelToolAction(
             type: 'text',
             modelId,
             attempts,
+            ...(measuredInputTokensForResponse !== undefined
+              ? {
+                  inputTokens: measuredInputTokensForResponse,
+                  tokenUsageSource: 'estimated' as const,
+                }
+              : {}),
             ...(fallback ? { fallback: true } : {}),
             ...(jsonTransport ? { toolTransport: 'json' as const } : {}),
             text,

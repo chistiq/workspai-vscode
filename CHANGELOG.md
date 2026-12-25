@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.2] - 2026-12-24
+
+### Changed
+
+- Pin the official Workspai CLI 0.86.2 runtime and its npm integrity closure;
+  refresh mirrored contracts and versioned Assistant knowledge from that release.
+- Align Assistant task routing and docs with CLI 0.86.2's JSON-only
+  `agent context` contract while retaining bounded UTF-8 input, capability
+  packet validation, and the CLI 0.80.0 compatibility floor.
+- Require CLI 0.86.2's exact capability-packet wire-size accounting while
+  retaining a narrowly bounded compatibility path for older supported CLI versions.
+- Measure each final model request against an advertised input-token limit
+  before sending when the selected VS Code model exposes token counting; retain
+  an explicitly estimated receipt and skip over-budget candidates.
+- Verify that Persian, Arabic, Japanese, and English task text crosses the
+  project-scoped CLI boundary unchanged over bounded UTF-8 stdin.
+
 ## [0.53.1] - 2026-12-20
 
 ### Changed

@@ -263,6 +263,53 @@ describe('Complete public activity coverage', () => {
     expect(rows[0]?.receipt?.durationMs).toBe(43000);
     expect(rows[0]?.phaseHistory).toHaveLength(3);
   });
+  it('shows model capability uncertainty before a request without claiming provider features', () => {
+    const receipt = studioActivityReceipt(
+      event('model.capability.assessed', 1, {
+        schemaVersion: 'workspai.studio-model-capability-assessment.v1',
+        status: 'caution',
+        provider: 'openrouter',
+        requestedModelId: 'openrouter/free',
+        modelSelection: 'provider-configured',
+        request: { exposedToolCount: 9, imageInputRequired: false },
+        capabilities: {
+          toolCalling: { state: 'unknown', evidence: 'provider-does-not-advertise' },
+          imageInput: { state: 'unknown', evidence: 'provider-does-not-advertise' },
+          structuredOutput: { state: 'not-required', evidence: 'workspai-runtime-contract' },
+          contextWindow: { state: 'unknown', evidence: 'provider-does-not-advertise' },
+          quota: { state: 'not-observed', evidence: 'not-observed' },
+        },
+        toolTransport: 'runtime-negotiated',
+        warnings: ['Native tool-calling support is not confirmed before the request.'],
+      })
+    )!;
+
+    expect(receipt).toMatchObject({
+      title: 'Model capabilities partly observed',
+      status: 'done',
+    });
+    expect(receipt.summary).toContain('assessment: caution');
+    expect(receipt.summary).toContain('tool calling: unknown');
+    expect(receipt.summary).toContain('quota: not observed before request');
+  });
+  it('records actual model fallback, negotiated transport, and token provenance', () => {
+    const receipt = studioActivityReceipt(
+      event('model.resolved', 1, {
+        provider: 'vscode-lm',
+        requestedModelId: 'preferred-model',
+        modelId: 'fallback-model',
+        fallback: true,
+        toolTransport: 'json',
+        inputTokens: 140,
+        outputTokens: 32,
+        tokenUsageSource: 'estimated',
+      })
+    )!;
+
+    expect(receipt.summary).toContain('fallback from preferred-model');
+    expect(receipt.summary).toContain('JSON tool transport');
+    expect(receipt.summary).toContain('140 input / 32 output tokens · estimated');
+  });
   it('rejects corrupt receipt metadata before replay', () => {
     const receipt = studioActivityReceipt(event('tool.started'))!;
     for (const bad of [

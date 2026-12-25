@@ -344,7 +344,7 @@ describe('actionsWebviewProvider — manifest + command alignment', () => {
 
   it('keeps the Marketplace README concise and aligned with the Workspai Assistant', () => {
     const readme = read('README.md');
-    expect(readme).toMatch(/^# Workspai — AI Coding Assistant for VS Code/);
+    expect(readme).toMatch(/^# Workspai – AI Coding Agent & Workspace Intelligence for VS Code/);
     expect(readme).toContain('code --install-extension rapidkit.rapidkit-vscode');
     expect(readme).toContain('## Install and try your first task');
     expect(readme).not.toMatch(/^!\[/m);

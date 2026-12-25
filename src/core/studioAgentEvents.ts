@@ -80,7 +80,7 @@ export type StudioAgentModelResolution = {
   inputTokens?: number;
   outputTokens?: number;
   tokenUsageSource?: 'provider' | 'estimated';
-  toolTransport?: 'json';
+  toolTransport?: 'native' | 'json';
 };
 
 export type StudioAgentResolvedModel = StudioAgentModelResolution & {

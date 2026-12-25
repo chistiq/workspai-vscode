@@ -7,6 +7,7 @@ import {
 import type { StudioAgentPersistedSession } from './studioAgentEvents.js';
 import type { AIMessagePathIdentity } from './aiService.js';
 import { readWorkspaiSettings, type WorkspaiSettingsSnapshot } from './workspaiSettingsBridge.js';
+import { inspectConfiguredStudioModelCapabilities } from './studioModelCapabilityAssessment.js';
 
 /** One provider/model adapter for sidebar, native Chat and governed continuations. */
 export function createConfiguredStudioAgentModel(input: {
@@ -46,7 +47,7 @@ export function createConfiguredStudioAgentModel(input: {
         inputTokens: response.inputTokens,
         outputTokens: response.outputTokens,
         tokenUsageSource: response.tokenUsageSource,
-        ...(response.toolTransport ? { toolTransport: response.toolTransport } : {}),
+        toolTransport: response.toolTransport ?? ('native' as const),
       };
       return response.type === 'tool'
         ? {
@@ -58,7 +59,19 @@ export function createConfiguredStudioAgentModel(input: {
         : { type: 'text', text: response.text, resolution };
     },
     input.restoredSession,
-    input.history
+    input.history,
+    async (_modelContext, imageInputRequired, exposedToolCount) => {
+      const requestedModelId =
+        providerSettings.aiProvider === 'vscode-lm'
+          ? input.modelId?.trim() || providerSettings.preferredModel
+          : providerSettings.customAIModel;
+      return inspectConfiguredStudioModelCapabilities({
+        provider: providerSettings.aiProvider,
+        requestedModelId,
+        exposedToolCount,
+        imageInputRequired,
+      });
+    }
   );
   model.enableToolDeferral();
   model.enableEfficientContext();

@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import type { AIImageContent } from './aiImageContent.js';
 import { STUDIO_CLI_KNOWLEDGE_HINT, STUDIO_WORKSPAI_PROJECT_POLICY } from './studioCliKnowledge.js';
 import { STUDIO_INTELLIGENCE_USAGE_HINT } from './studioIntelligenceKnowledge.js';
+import type { StudioModelCapabilityAssessment } from './studioModelCapabilityAssessment.js';
 
 import type { AIMessage } from './aiService.js';
 import type {
@@ -1329,13 +1330,24 @@ export class ContractStudioAgentModelAdapter implements StudioAgentModelAdapter 
   private pendingToolCall:
     | { callId: string; name: string; input: Record<string, unknown> }
     | undefined;
+  private readonly capabilityAssessor?: (
+    context: StudioAgentModelContext,
+    imageInputRequired: boolean,
+    exposedToolCount: number
+  ) => Promise<StudioModelCapabilityAssessment | undefined>;
 
   constructor(
     private readonly objective: string,
     private readonly complete: StudioAgentModelCompletion,
     restoredSession?: StudioAgentPersistedSession,
-    initialConversation: StudioAgentConversationMessage[] = []
+    initialConversation: StudioAgentConversationMessage[] = [],
+    capabilityAssessor?: (
+      context: StudioAgentModelContext,
+      imageInputRequired: boolean,
+      exposedToolCount: number
+    ) => Promise<StudioModelCapabilityAssessment | undefined>
   ) {
+    this.capabilityAssessor = capabilityAssessor;
     const imageMessage = [...initialConversation]
       .reverse()
       .find(
@@ -1360,6 +1372,25 @@ export class ContractStudioAgentModelAdapter implements StudioAgentModelAdapter 
     ];
     this.conversation = coherentConversationWindow(restoredConversation, 10);
     this.conversationMemory.capture(restoredConversation, this.conversation);
+  }
+
+  async assessCapabilities(
+    context: StudioAgentModelContext
+  ): Promise<StudioModelCapabilityAssessment | undefined> {
+    if (!this.capabilityAssessor) {
+      return undefined;
+    }
+    const imageInputRequired =
+      Boolean(this.attachmentContext?.images.length) ||
+      Boolean(context.steeringAttachment?.images.length);
+    // Measure what the next provider call will actually receive, after tool
+    // deferral and terminal-mode filtering, rather than the full registry.
+    const selection = this.toolDeferral?.select(context) ?? {
+      tools: context.tools,
+    };
+    const exposedToolCount =
+      context.finalAnswerOnly || context.finalOutcomeOnly ? 1 : selection.tools.length + 3;
+    return this.capabilityAssessor(context, imageInputRequired, exposedToolCount);
   }
 
   private readonly conversationMemory = new StudioConversationMemory();

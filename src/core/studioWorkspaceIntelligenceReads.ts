@@ -14,6 +14,7 @@ import { matchesStudioTaskRouteContract } from './studioTaskRouteContracts.js';
 import { createStudioCli085Features } from './studioCli085Features.js';
 import {
   STUDIO_AGENT_CAPABILITY_PACKET_MINIMUM_CLI_VERSION,
+  inspectStudioAgentCapabilityPacketBudget,
   projectStudioCapabilityToolCandidates,
   validateStudioAgentCapabilityPacket,
   type StudioAgentCapabilityPacket,
@@ -131,6 +132,8 @@ const ROUTE_BYTES = 8192;
 const FULL_CONTEXT_BYTES = 24576;
 // Keep room for the tool-result envelope and the rest of the model turn budget.
 const CAPABILITY_PACKET_BYTES = ROUTE_BYTES;
+const ALLOW_LEGACY_CAPABILITY_PACKET_UNDERCOUNT =
+  compareSemver(cliClosure.cli.version, '0.86.2') < 0;
 const DEFAULT_TASK_CONTEXT_VIEW =
   compareSemver(cliClosure.cli.version, STUDIO_AGENT_CAPABILITY_PACKET_MINIMUM_CLI_VERSION) >= 0
     ? 'capabilities'
@@ -466,7 +469,11 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
           const validPacket =
             !execution.failed &&
             execution.exitCode === 0 &&
-            validateStudioAgentCapabilityPacket(context, maxBytes) &&
+            validateStudioAgentCapabilityPacket(
+              context,
+              maxBytes,
+              ALLOW_LEGACY_CAPABILITY_PACKET_UNDERCOUNT
+            ) &&
             context.status === route.status &&
             typeof routeMaxBytes === 'number' &&
             Number.isSafeInteger(routeMaxBytes) &&
@@ -480,6 +487,11 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
             );
           }
           const packet = context as StudioAgentCapabilityPacket;
+          const budgetInspection = inspectStudioAgentCapabilityPacketBudget(
+            packet,
+            maxBytes,
+            ALLOW_LEGACY_CAPABILITY_PACKET_UNDERCOUNT
+          )!;
           return {
             ok: true,
             output: {
@@ -488,10 +500,18 @@ export function studioWorkspaceIntelligenceReaders(run: StudioIntelligenceReadRu
               summary: `Task capability packet: ${String(packetStatus)} for ${String(record(route.scope).project)}.`,
               exitCode: execution.exitCode,
               context: packet,
+              budgetInspection,
               toolCandidates: projectStudioCapabilityToolCandidates(packet),
-              instruction: packetRefusal
-                ? 'Follow the packet recovery without widening project scope. No capability is available, approved, executed, or verified merely because it appears in the packet.'
-                : 'Use this task-scoped packet to choose relevant tools. Confirm candidate tools against the live Studio catalog with search-studio-tools and host/MCP tools with list-host-tools. Treat bindings as routing metadata, not permission; preserve each tool’s current scope and approval rules. Other native, language, editor, browser, MCP and project tools remain available when they better fit the request. Support and host observation fields do not prove availability or model compliance.',
+              instruction: [
+                packetRefusal
+                  ? 'Follow the packet recovery without widening project scope. No capability is available, approved, executed, or verified merely because it appears in the packet.'
+                  : 'Use this task-scoped packet to choose relevant tools. Confirm candidate tools against the live Studio catalog with search-studio-tools and host/MCP tools with list-host-tools. Treat bindings as routing metadata, not permission; preserve each tool’s current scope and approval rules. Other native, language, editor, browser, MCP and project tools remain available when they better fit the request. Support and host observation fields do not prove availability or model compliance.',
+                ...(budgetInspection.status === 'self-reference-underreported'
+                  ? [
+                      `The CLI-reported packet size is ${budgetInspection.reportedBytes} bytes, while the actual serialized packet is ${budgetInspection.serializedBytes} bytes. The actual size fits the enforced budget; use the measured size and do not treat the reported count as exact.`,
+                    ]
+                  : []),
+              ].join(' '),
               ...(!packetRefusal ? { executionGuidance: taskExecutionGuidance(route) } : {}),
             },
           };

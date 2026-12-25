@@ -72,16 +72,53 @@ Language Model Tools described above. See [VS Code's migration guidance](https:/
 
 ## CLI runtime pin
 
-This extension release pins Workspai CLI `0.86.0` and its integrity-checked npm
+This extension release pins Workspai CLI `0.86.2` and its integrity-checked npm
 package closure. On production activation it acquires that exact release when
 the verified copy is not already cached, then reuses the cached runtime. It does
 not query npm's moving `latest` tag on every activation. Updating the extension's
 verified CLI pin and closure is a release operation.
 
-For `prepare-workspai-task-context`, CLI 0.86.0 returns the bounded capability
+For `prepare-workspai-task-context`, CLI 0.86.2 returns the bounded capability
 packet by default. Assistant validates the mirrored schema, UTF-8 byte budget,
 and canonical digest, then uses matching action bindings to prioritize
 relevant tools already registered for the selected mode. The packet does not
 grant access, authorize effects, or prove that a host tool is available. The
 Assistant keeps its full native, VS Code, and enabled MCP tool surfaces; older
 compatible CLI versions continue through the route view.
+
+CLI 0.86.2 reports the exact serialized wire size. The extension independently
+measures the JSON response and requires an exact match for this pinned release.
+For older supported CLI versions only, it accepts the narrowly recognized
+self-referential undercount when the measured packet still fits the limit; it
+rejects all other accounting mismatches and overflow.
+
+## Model capability evidence
+
+Before each Studio Agent request, the activity timeline records a capability
+preflight for the selected provider and model. VS Code model advertisements can
+confirm native tool support, its tool-count limit, image input, and maximum
+input tokens. Configured API providers do not expose a portable per-model
+capability document, so those fields remain `unknown` until the live request
+provides evidence. The preflight does not probe a provider or spend quota.
+
+Immediately before each send, the extension asks the selected VS Code model to
+count the final messages and native tool definitions when that API is available.
+It compares that estimate with the model's advertised input limit, leaves a
+small safety margin, and skips an over-budget model before sending. A configured
+fallback model can still be tried; the normal compact-context recovery can also
+retry after all candidates reject the request. The estimate and its provenance
+are included in the model-resolution receipt. If counting is unavailable or
+fails, the extension keeps the count unknown and lets the provider response be
+authoritative; this is not an exact provider-side token guarantee.
+
+Workspai uses its governed JSON tool protocol when native tool calling is
+unavailable or rejected. The extension still validates each tool name, input,
+scope, and approval before execution. Provider-specific structured-output mode
+is not required for this Agent flow. Remaining quota is reported as
+`not-observed` until the provider returns a response or a quota error.
+
+The subsequent model-resolution receipt records the provider and model that
+actually responded, fallback selection, tool transport, and token counts with
+their provider-reported or estimated source. This separates advertised
+capability, runtime behavior, and unobserved provider state in the user-visible
+timeline.

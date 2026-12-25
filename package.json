@@ -2,7 +2,7 @@
   "name": "rapidkit-vscode",
   "displayName": "Workspai – AI Coding Agent & Workspace Intelligence",
   "description": "Open-source AI coding agent for VS Code with Workspace Intelligence. Search, edit, and review code, run project tests, and scaffold apps with your choice of AI model.",
-  "version": "0.53.1",
+  "version": "0.53.2",
   "packageManager": "npm@10.8.2",
   "publisher": "rapidkit",
   "icon": "media/icons/icon.png",
@@ -3933,7 +3933,7 @@
     "prettier": "^3.2.5",
     "typescript": "^5.5.0",
     "vitest": "^4.0.7",
-    "workspai": "0.86.0"
+    "workspai": "0.86.2"
   },
   "overrides": {
     "cross-spawn": "^7.1.2",

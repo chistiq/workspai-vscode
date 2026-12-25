@@ -8,6 +8,7 @@ export const STUDIO_ACTIVITY_EVENTS = {
   'model.request.started': 'model',
   'model.request.progress': 'model',
   'model.request.finished': 'model',
+  'model.capability.assessed': 'model',
   'model.message': 'narration',
   'model.resolved': 'model',
   'model.checkpoint': 'checkpoint',
@@ -55,6 +56,59 @@ const record = (value: unknown): Record<string, unknown> =>
 const text = (value: unknown, limit = 800): string =>
   typeof value === 'string' ? value.slice(0, limit) : '';
 
+function modelCapabilitySummary(data: Record<string, unknown>): string {
+  const capabilities = record(data.capabilities);
+  const toolCalling = record(capabilities.toolCalling);
+  const imageInput = record(capabilities.imageInput);
+  const contextWindow = record(capabilities.contextWindow);
+  const warnings = Array.isArray(data.warnings)
+    ? data.warnings.filter((value): value is string => typeof value === 'string').slice(0, 2)
+    : [];
+  const model = [data.provider, data.resolvedModelId || data.requestedModelId]
+    .filter((value) => typeof value === 'string')
+    .join(' · ');
+  return [
+    model,
+    `assessment: ${text(data.status, 40) || 'unknown'}`,
+    `tool calling: ${text(toolCalling.state, 40) || 'unknown'}`,
+    `images: ${text(imageInput.state, 40) || 'unknown'}`,
+    `context: ${typeof contextWindow.maxInputTokens === 'number' ? `${contextWindow.maxInputTokens} tokens` : 'not advertised'}`,
+    typeof data.recommendedFallbackModelId === 'string'
+      ? `compatible fallback available: ${text(data.recommendedFallbackModelId, 120)}`
+      : '',
+    ...warnings.map((warning) => `note: ${text(warning, 240)}`),
+    'quota: not observed before request',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function resolvedModelSummary(data: Record<string, unknown>): string {
+  const parts = [
+    [data.provider, data.modelId].filter((value) => typeof value === 'string').join(' · '),
+  ];
+  if (data.fallback === true) {
+    parts.push(
+      typeof data.requestedModelId === 'string'
+        ? `fallback from ${data.requestedModelId}`
+        : 'fallback model used'
+    );
+  }
+  if (data.toolTransport === 'json') {
+    parts.push('JSON tool transport');
+  } else if (data.toolTransport === 'native') {
+    parts.push('native tool transport');
+  }
+  const inputTokens = typeof data.inputTokens === 'number' ? data.inputTokens : undefined;
+  const outputTokens = typeof data.outputTokens === 'number' ? data.outputTokens : undefined;
+  if (inputTokens !== undefined || outputTokens !== undefined) {
+    parts.push(
+      `${inputTokens ?? '?'} input / ${outputTokens ?? '?'} output tokens${data.tokenUsageSource === 'estimated' ? ' · estimated' : ''}`
+    );
+  }
+  return parts.filter(Boolean).join(' · ');
+}
+
 export function studioActivityReceipt(value: unknown): StudioActivityReceipt | undefined {
   const event = record(value),
     data = record(event.data);
@@ -72,23 +126,33 @@ export function studioActivityReceipt(value: unknown): StudioActivityReceipt | u
   switch (kind) {
     case 'model':
       title =
-        stage === 'started'
-          ? 'Requesting model response'
-          : stage === 'progress'
-            ? 'Receiving model response'
-            : stage === 'finished'
-              ? 'Model response received'
-              : data.decisionId
+        stage === 'assessed'
+          ? data.status === 'unavailable'
+            ? 'Model capability check unavailable'
+            : data.status === 'caution'
+              ? 'Model capabilities partly observed'
+              : 'Model capability preflight'
+          : stage === 'started'
+            ? 'Requesting model response'
+            : stage === 'progress'
+              ? 'Receiving model response'
+              : stage === 'finished'
                 ? 'Model response received'
-                : 'Model selected';
+                : data.decisionId
+                  ? 'Model response received'
+                  : 'Model selected';
       status =
-        stage === 'started' || stage === 'progress'
-          ? 'running'
-          : data.outcome === 'failed'
-            ? 'failed'
-            : data.outcome === 'cancelled'
-              ? 'review'
-              : 'done';
+        stage === 'assessed'
+          ? data.status === 'unavailable'
+            ? 'review'
+            : 'done'
+          : stage === 'started' || stage === 'progress'
+            ? 'running'
+            : data.outcome === 'failed'
+              ? 'failed'
+              : data.outcome === 'cancelled'
+                ? 'review'
+                : 'done';
       if (data.outcome === 'failed') {
         title =
           data.terminalReason === 'ai-provider-quota'
@@ -99,9 +163,11 @@ export function studioActivityReceipt(value: unknown): StudioActivityReceipt | u
         title = 'Model request cancelled';
       }
       summary =
-        stage === 'resolved'
-          ? [data.provider, data.modelId].filter((v) => typeof v === 'string').join(' · ')
-          : text(data.summary);
+        stage === 'assessed'
+          ? text(data.summary) || modelCapabilitySummary(data)
+          : stage === 'resolved'
+            ? resolvedModelSummary(data)
+            : text(data.summary);
       break;
     case 'narration':
       title = data.inputRequired

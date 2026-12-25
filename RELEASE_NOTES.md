@@ -1,5 +1,42 @@
 # Release Notes
 
+## v0.53.2 (December 24, 2026)
+
+**Publication status: Prepared for publication.**
+
+This patch updates the bundled Workspai CLI runtime to 0.86.2 and synchronizes
+its official npm dependency closure, contracts, and Assistant knowledge. It
+documents the CLI's JSON-only task-context response and complete bounded option
+surface. The extension compatibility floor remains Workspai CLI 0.80.0.
+
+This release is validated against Workspai CLI 0.86.2. Workspai CLI 0.80.0+
+remains the compatibility floor.
+
+- Pin and integrity-verify the published Workspai CLI 0.86.2 package and its
+  complete npm dependency closure.
+- Refresh the complete shared CLI contract mirror and the versioned Assistant
+  knowledge snapshot from CLI 0.86.2.
+- Validate Assistant's bounded, project-scoped capability packet against the
+  JSON-only `agent context` output contract.
+- Require CLI 0.86.2's exact serialized capability-packet byte count; retain a
+  narrowly scoped compatibility path for older supported CLI versions and
+  reject any actual byte-budget overflow.
+- Assess model tool, image, and context capabilities before each Agent request;
+  keep unsupported or unadvertised provider facts visible instead of inferred.
+- When the selected VS Code model exposes `countTokens`, measure each final
+  request and native tool definitions before sending, leave a safety margin,
+  and skip a model whose advertised input budget would be exceeded. Record the
+  estimate in the model-resolution receipt; providers without a tokenizer keep
+  the count unknown and remain governed by their runtime response.
+- Record the model that actually responded, fallback selection, tool transport,
+  and provider-reported or estimated token usage in the activity timeline.
+- Keep model tool execution behind registered extension tools, input checks,
+  project scope and existing approval policies. Provider/model tool support
+  remains variable; the extension does not guarantee that every model can
+  perform every task.
+
+[Full release notes](https://github.com/chistiq/workspai-vscode/blob/main/releases/RELEASE_NOTES_v0.53.2.md)
+
 ## v0.53.1 (December 20, 2026)
 
 **Publication status: Published.**

@@ -11,6 +11,58 @@ import {
 import type { StudioAgentModelContext } from '../core/studioAgentSession.js';
 
 describe('Studio Agent model protocol', () => {
+  it('assesses the tool count actually exposed after deferral and terminal filtering', async () => {
+    const exposedToolCounts: number[] = [];
+    const adapter = new ContractStudioAgentModelAdapter(
+      'Inspect the workspace',
+      async () => ({ toolName: STUDIO_AGENT_COMPLETE_TOOL_NAME, input: { summary: 'Done.' } }),
+      undefined,
+      [],
+      async (_context, _imageInputRequired, exposedToolCount) => {
+        exposedToolCounts.push(exposedToolCount);
+        return undefined;
+      }
+    ).enableToolDeferral();
+    const context: StudioAgentModelContext = {
+      session: {
+        schemaVersion: 'workspai.studio-agent-session.v1',
+        id: 'tool-count',
+        workspacePath: '/workspace',
+        cardId: 'assistant:agent',
+        assistantMode: 'agent',
+        status: 'running',
+        createdAt: '2026-12-25',
+        updatedAt: '2026-12-25',
+        sequence: 0,
+        events: [],
+      },
+      tools: [
+        {
+          name: 'search-studio-tools',
+          title: 'Search tools',
+          description: 'Load deferred capabilities',
+          inputSchema: { type: 'object' },
+          activity: 'inspect',
+          risk: 'read',
+        },
+        ...Array.from({ length: 30 }, (_, index) => ({
+          name: `optional-${index}`,
+          title: `Optional ${index}`,
+          description: 'Deferred capability',
+          inputSchema: { type: 'object' },
+          activity: 'inspect',
+          risk: 'read',
+        })),
+      ],
+      steering: [],
+    };
+
+    await adapter.assessCapabilities(context);
+    await adapter.assessCapabilities({ ...context, finalAnswerOnly: true });
+
+    expect(exposedToolCounts).toEqual([4, 1]);
+  });
+
   it('repairs a truncated JSON response without replaying it or losing the prior read', async () => {
     const malformed = '{"toolName":"inspect-source","input":{"paths":["must-not-replay.ts"]}';
     const complete = vi

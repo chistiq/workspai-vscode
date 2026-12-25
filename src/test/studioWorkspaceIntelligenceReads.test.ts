@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import cliClosure from '../../contracts/official-cli-closure.v1.json';
+import { compareSemver } from '../core/cliVersionPolicy.js';
 import { spawnSync } from 'node:child_process';
 import fs from 'fs-extra';
 import os from 'node:os';
@@ -200,6 +202,14 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
       ok: true,
       output: {
         view: 'capabilities',
+        budgetInspection: {
+          status:
+            compareSemver(cliClosure.cli.version, '0.86.2') < 0
+              ? 'self-reference-underreported'
+              : 'exact',
+          reportedBytes: expect.any(Number),
+          serializedBytes: expect.any(Number),
+        },
         context: {
           schemaVersion: 'workspai.agent-capability-packet.v1',
           route: {
@@ -584,6 +594,53 @@ describe('Shared scoped Workspace Intelligence retrieval', () => {
       })
     ).toMatchObject({ ok: false, error: expect.stringContaining('project-relative') });
   });
+
+  it.each([
+    [
+      'Persian',
+      '\u{62f}\u{631} \u{641}\u{631}\u{645} \u{62f}\u{631}\u{62e}\u{648}\u{627}\u{633}\u{62a}\u{60c} \u{62c}\u{633}\u{62a}\u{200c}\u{648}\u{62c}\u{648}\u{6cc} \u{633}\u{631}\u{648}\u{6cc}\u{633} \u{646}\u{627}\u{645}\u{648}\u{62c}\u{648}\u{62f} \u{628}\u{627}\u{6cc}\u{62f} \u{67e}\u{6cc}\u{627}\u{645} \u{631}\u{648}\u{634}\u{646} \u{646}\u{634}\u{627}\u{646} \u{62f}\u{647}\u{62f}.\n\u{6af}\u{632}\u{6cc}\u{646}\u{647}\u{654} \u{633}\u{627}\u{6cc}\u{631} \u{631}\u{627} \u{646}\u{6af}\u{647} \u{62f}\u{627}\u{631}.',
+    ],
+    [
+      'Arabic',
+      '\u{623}\u{635}\u{644}\u{62d} \u{627}\u{644}\u{628}\u{62d}\u{62b} \u{639}\u{646} \u{627}\u{644}\u{62e}\u{62f}\u{645}\u{627}\u{62a} \u{645}\u{639} \u{627}\u{644}\u{62d}\u{641}\u{627}\u{638} \u{639}\u{644}\u{649} \u{627}\u{644}\u{637}\u{644}\u{628} \u{643}\u{627}\u{645}\u{644}\u{627}\u{64b}.',
+    ],
+    [
+      'Japanese',
+      '\u{30b5}\u{30fc}\u{30d3}\u{30b9}\u{691c}\u{7d22}\u{3092}\u{4fee}\u{6b63}\u{3057}\u{3001}\u{9078}\u{629e}\u{3057}\u{305f}\u{30d7}\u{30ed}\u{30b8}\u{30a7}\u{30af}\u{30c8}\u{306e}\u{7bc4}\u{56f2}\u{3092}\u{4fdd}\u{3063}\u{3066}\u{304f}\u{3060}\u{3055}\u{3044}\u{3002}',
+    ],
+    ['English', 'Fix the service search and preserve the selected project scope.'],
+  ])('preserves %s task text through the bounded UTF-8 CLI input', async (_language, task) => {
+    const f = await fixture();
+    f.run.mockResolvedValueOnce({
+      failed: false,
+      exitCode: 0,
+      result: sealedTaskContext({
+        status: 'partial',
+        task,
+        scope: {
+          project: 'billing',
+          projectPath: 'renamed-folder',
+          workspace: 'team',
+          binding: 'canonical-project-member',
+        },
+      }),
+    });
+
+    const result = await f.readers.prepareTaskContext({
+      view: 'full',
+      workspacePath: f.workspace,
+      project: 'billing',
+      task,
+    });
+
+    expect(Buffer.byteLength(task, 'utf8')).toBeLessThan(4096);
+    expect(result).toMatchObject({
+      ok: true,
+      output: { context: { task: { text: task, authority: 'user-request' } } },
+    });
+    expect(f.run).toHaveBeenCalledWith(expect.objectContaining({ stdin: task, cwd: f.project }));
+  });
+
   it('rejects a task context whose payload hash does not match', async () => {
     const f = await fixture();
     const packet = sealedTaskContext({

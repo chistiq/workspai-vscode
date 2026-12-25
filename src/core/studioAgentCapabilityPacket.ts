@@ -16,6 +16,75 @@ export type StudioAgentCapabilityPacket = Record<string, unknown> & {
   integrity: Record<string, unknown>;
 };
 
+export type StudioAgentCapabilityPacketBudgetInspection = {
+  status: 'exact' | 'self-reference-underreported';
+  reportedBytes: number;
+  serializedBytes: number;
+};
+
+/**
+ * Measure the actual packet before trusting its declared budget. CLI 0.86.2
+ * reports the exact final serialized wire size. Preserve the narrow
+ * self-referential undercount exception only for explicitly identified older
+ * supported CLI versions; new producer versions must satisfy exact accounting.
+ */
+export function inspectStudioAgentCapabilityPacketBudget(
+  value: unknown,
+  expectedMaxBytes: number,
+  allowLegacySelfReferenceUndercount = false
+): StudioAgentCapabilityPacketBudgetInspection | undefined {
+  if (
+    !Number.isSafeInteger(expectedMaxBytes) ||
+    expectedMaxBytes < 1024 ||
+    expectedMaxBytes > 24_576 ||
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value)
+  ) {
+    return undefined;
+  }
+  const packet = value as Record<string, unknown>;
+  const budget = packet.budget;
+  if (!budget || typeof budget !== 'object' || Array.isArray(budget)) {
+    return undefined;
+  }
+  const fields = budget as Record<string, unknown>;
+  const reportedBytes = fields.usedBytes;
+  if (
+    fields.maxBytes !== expectedMaxBytes ||
+    fields.accounting !== 'utf8-json-with-newline' ||
+    !Number.isSafeInteger(reportedBytes) ||
+    Number(reportedBytes) < 1 ||
+    Number(reportedBytes) > expectedMaxBytes
+  ) {
+    return undefined;
+  }
+  const serializedBytes = Buffer.byteLength(`${JSON.stringify(packet)}\n`, 'utf8');
+  if (serializedBytes > expectedMaxBytes) {
+    return undefined;
+  }
+  if (reportedBytes === serializedBytes) {
+    return { status: 'exact', reportedBytes, serializedBytes };
+  }
+  if (!allowLegacySelfReferenceUndercount) {
+    return undefined;
+  }
+
+  const initialPacket = {
+    ...packet,
+    budget: { ...fields, usedBytes: 0 },
+  };
+  const initiallyMeasuredBytes = Buffer.byteLength(`${JSON.stringify(initialPacket)}\n`, 'utf8');
+  const decimalWidthGrowth = String(reportedBytes).length - 1;
+  if (
+    reportedBytes === initiallyMeasuredBytes &&
+    serializedBytes === initiallyMeasuredBytes + decimalWidthGrowth
+  ) {
+    return { status: 'self-reference-underreported', reportedBytes, serializedBytes };
+  }
+  return undefined;
+}
+
 function canonicalJson(value: unknown): string {
   const ancestors = new Set<object>();
   const assertWellFormedUnicode = (text: string): void => {
@@ -82,7 +151,8 @@ function canonicalJson(value: unknown): string {
 /** Validate the mirrored v1 contract, serialized budget and RFC 8785 payload digest. */
 export function validateStudioAgentCapabilityPacket(
   value: unknown,
-  expectedMaxBytes: number
+  expectedMaxBytes: number,
+  allowLegacySelfReferenceUndercount = false
 ): value is StudioAgentCapabilityPacket {
   if (
     !Number.isSafeInteger(expectedMaxBytes) ||
@@ -95,10 +165,11 @@ export function validateStudioAgentCapabilityPacket(
   const packet = value as StudioAgentCapabilityPacket;
   if (
     packet.schemaVersion !== STUDIO_AGENT_CAPABILITY_PACKET_SCHEMA_VERSION ||
-    packet.budget.maxBytes !== expectedMaxBytes ||
-    packet.budget.accounting !== 'utf8-json-with-newline' ||
-    packet.budget.usedBytes !== Buffer.byteLength(`${JSON.stringify(packet)}\n`, 'utf8') ||
-    packet.budget.usedBytes > expectedMaxBytes ||
+    !inspectStudioAgentCapabilityPacketBudget(
+      packet,
+      expectedMaxBytes,
+      allowLegacySelfReferenceUndercount
+    ) ||
     packet.integrity.algorithm !== 'sha256' ||
     packet.integrity.canonicalization !== 'RFC8785' ||
     typeof packet.integrity.payloadHash !== 'string' ||

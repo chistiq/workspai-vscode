@@ -202,6 +202,16 @@ async function selectModelByPreference(
   );
 }
 
+/** Resolve a specific model preference against the current VS Code registry. */
+export async function selectModelForPreference(
+  preference: string,
+  available?: readonly vscode.LanguageModelChat[]
+): Promise<{ model: vscode.LanguageModelChat; modelId: string }> {
+  const normalized =
+    typeof preference === 'string' && preference.trim() ? preference.trim() : 'auto';
+  return selectModelByPreference(normalized, available);
+}
+
 /**
  * Select the language model according to the user's VS Code preference.
  * Falls back to auto-detection when set to "auto" or unrecognized.

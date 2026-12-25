@@ -44,6 +44,7 @@ import { projectStudioReadResult } from './studioReadProjection.js';
 import { rememberStudioReadCoverage } from './studioReadCoverage.js';
 import { studioDurableEventValue as durableEventValue } from './studioDurableEvidence.js';
 import { rememberStudioProjectOperation } from './studioProjectOperationReceipts.js';
+import type { StudioModelCapabilityAssessment } from './studioModelCapabilityAssessment.js';
 
 export type StudioAgentModelAction =
   | { type: 'tool'; callId?: string; toolName: string; input: unknown; reason: string }
@@ -108,6 +109,10 @@ export type StudioAgentRecentObservation = {
 
 export interface StudioAgentModelAdapter {
   next(context: StudioAgentModelContext): Promise<StudioAgentModelAction>;
+  /** Host-observed or explicitly unknown model capability evidence, before a request is sent. */
+  assessCapabilities?(
+    context: StudioAgentModelContext
+  ): Promise<StudioModelCapabilityAssessment | undefined>;
   compact?(context: StudioAgentModelContext): Promise<string>;
   consumeResolution?(): StudioAgentModelResolution | undefined;
 }
@@ -783,6 +788,7 @@ export class StudioAgentSession {
   private lastIdenticalToolSignature: string | undefined;
   private consecutiveIdenticalToolAttempts = 0;
   private readonly exhaustedTools = new Set<string>();
+  private capabilityAssessedRequestId: string | undefined;
   private readonly pendingEffectVerificationScopes = new Set<string>();
   private causalEpoch = 0;
   private generalSourceRepairActive = false;
@@ -2636,6 +2642,33 @@ export class StudioAgentSession {
       this.abortController.signal.addEventListener('abort', onAbort, { once: true });
     });
     try {
+      if (
+        this.capabilityAssessedRequestId !== requestId &&
+        typeof this.model.assessCapabilities === 'function'
+      ) {
+        this.capabilityAssessedRequestId = requestId;
+        try {
+          const assessment = await Promise.race([
+            this.model.assessCapabilities(context),
+            cancelled,
+          ]);
+          if (assessment && !this.abortController.signal.aborted) {
+            await this.emit('model.capability.assessed', assessment, requestId);
+          }
+        } catch {
+          if (!this.abortController.signal.aborted) {
+            await this.emit(
+              'model.capability.assessed',
+              {
+                status: 'unavailable',
+                summary:
+                  'Model capabilities could not be inspected before this request. Runtime results will record the provider and transport actually used.',
+              },
+              requestId
+            );
+          }
+        }
+      }
       let observedDecision: { decisionId: string; durationMs: number } | undefined;
       let decisionStartedAt = 0;
       let decisionFinished = false;

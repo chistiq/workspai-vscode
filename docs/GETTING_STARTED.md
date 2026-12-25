@@ -2,7 +2,7 @@
 
 <!-- WORKSPAI:CLI-RELEASE-POLICY:START -->
 
-> Extension 0.53.1 · verified with Workspai CLI 0.86.0 · minimum compatible CLI 0.80.0
+> Extension 0.53.2 · verified with Workspai CLI 0.86.2 · minimum compatible CLI 0.80.0
 
 <!-- WORKSPAI:CLI-RELEASE-POLICY:END -->
 
@@ -338,7 +338,7 @@ Open the menu in the Workspai view title to find these workflows.
 3. Optional: install the CLI when you also want terminal access:
 
    ```bash
-   npm install -g workspai@0.86.0
+   npm install -g workspai@0.86.2
    workspai --version
    ```
 

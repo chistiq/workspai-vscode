@@ -680,6 +680,105 @@ describe('aiService', () => {
     }
   );
 
+  it('skips a model whose measured request plus tools exceed its input budget', async () => {
+    const oversized = {
+      id: 'small-context',
+      vendor: 'byok',
+      name: 'Small context',
+      maxInputTokens: 128,
+      countTokens: vi.fn(async () => 100),
+      sendRequest: vi.fn(),
+    };
+    const fallback = {
+      id: 'large-context',
+      vendor: 'byok',
+      name: 'Large context',
+      maxInputTokens: 8_192,
+      countTokens: vi.fn(async () => 8),
+      sendRequest: vi.fn(async () => ({
+        stream: (async function* () {
+          yield new vscode.LanguageModelToolCallPart('inspect', 'inspect-source', {
+            paths: ['src/index.ts'],
+          });
+        })(),
+      })),
+    };
+    mockSelectChatModels.mockResolvedValue([oversized, fallback]);
+
+    const result = await requestAIModelToolAction(
+      [{ role: 'user', content: 'Inspect the entry point.' }],
+      [{ name: 'inspect-source', description: 'Read project source', inputSchema: {} }],
+      undefined,
+      'byok/small-context'
+    );
+
+    expect(oversized.sendRequest).not.toHaveBeenCalled();
+    expect(oversized.countTokens).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({
+      type: 'tool',
+      modelId: 'byok/large-context',
+      fallback: true,
+      inputTokens: 24,
+      tokenUsageSource: 'estimated',
+    });
+  });
+
+  it('stops before sending when every model exceeds the measured context budget', async () => {
+    const model = {
+      id: 'small-context',
+      vendor: 'byok',
+      name: 'Small context',
+      maxInputTokens: 128,
+      countTokens: vi.fn(async () => 100),
+      sendRequest: vi.fn(),
+    };
+    mockSelectChatModels.mockResolvedValue([model]);
+
+    await expect(
+      requestAIModelToolAction(
+        [{ role: 'user', content: 'A large request.' }],
+        [{ name: 'inspect-source', description: 'Read project source', inputSchema: {} }],
+        undefined,
+        'byok/small-context'
+      )
+    ).rejects.toMatchObject({
+      name: 'AIModelContextBudgetError',
+      code: 'workspai.model-context-budget-exceeded',
+      maxInputTokens: 128,
+    });
+    expect(model.sendRequest).not.toHaveBeenCalled();
+  });
+
+  it('continues normally when a provider model cannot count its own tokens', async () => {
+    const model = {
+      id: 'uncountable',
+      vendor: 'byok',
+      name: 'Uncountable model',
+      maxInputTokens: 8_192,
+      countTokens: vi.fn(async () => {
+        throw new Error('Tokenizer is unavailable.');
+      }),
+      sendRequest: vi.fn(async () => ({
+        stream: (async function* () {
+          yield new vscode.LanguageModelToolCallPart('inspect', 'inspect-source', {
+            paths: ['src/index.ts'],
+          });
+        })(),
+      })),
+    };
+    mockSelectChatModels.mockResolvedValue([model]);
+
+    await expect(
+      requestAIModelToolAction(
+        [{ role: 'user', content: 'Inspect the entry point.' }],
+        [{ name: 'inspect-source', description: 'Read project source', inputSchema: {} }],
+        undefined,
+        'byok/uncountable'
+      )
+    ).resolves.toMatchObject({ type: 'tool', modelId: 'byok/uncountable' });
+    expect(model.sendRequest).toHaveBeenCalledOnce();
+  });
+
   it.each([
     'Tool calling is not supported',
     'Auto mode needs a prompt or a command to route a request.',

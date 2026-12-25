@@ -11,6 +11,7 @@ import {
 import { StudioAgentSessionService } from '../core/studioAgentSessionService.js';
 import { StudioAgentToolRegistry } from '../core/studioAgentToolRegistry.js';
 import { resolveAssistantExecutionPolicy } from '../core/assistantExecutionPolicy.js';
+import { assessStudioModelCapabilities } from '../core/studioModelCapabilityAssessment.js';
 
 class MemoryStore implements StudioAgentSessionStore {
   saved: StudioAgentPersistedSession[] = [];
@@ -197,6 +198,53 @@ describe('Studio Agent session runtime', () => {
           .every((event) => event.requestId === request.requestId)
       ).toBe(true);
     }
+  });
+  it('emits model capability evidence before the first provider decision', async () => {
+    const order: string[] = [];
+    const assessment = assessStudioModelCapabilities({
+      provider: 'openrouter',
+      requestedModelId: 'openrouter/free',
+      exposedToolCount: 0,
+      imageInputRequired: false,
+      modelSelection: 'provider-configured',
+    });
+    const model: StudioAgentModelAdapter = {
+      async assessCapabilities() {
+        order.push('assessment');
+        return assessment;
+      },
+      async next() {
+        order.push('model-request');
+        return { type: 'report', summary: 'Complete.', nextSteps: [] };
+      },
+    };
+    const runtime = new StudioAgentSession(
+      {
+        workspacePath: '/workspace',
+        cardId: 'assistant:ask',
+        assistantMode: 'ask',
+        workspaceTrusted: true,
+        requiresVerifiedCompletion: false,
+      },
+      model,
+      new StudioAgentToolRegistry(),
+      new MemoryStore()
+    );
+
+    const state = await runtime.run('Explain the current setup.');
+    const assessmentSequence = state.events.find(
+      (entry) => entry.type === 'model.capability.assessed'
+    )?.sequence;
+    const firstModelRequestSequence = state.events.find(
+      (entry) => entry.type === 'model.request.started'
+    )?.sequence;
+
+    expect(order[0]).toBe('assessment');
+    expect(order[1]).toBe('model-request');
+    expect(order.filter((entry) => entry === 'assessment')).toHaveLength(1);
+    expect(assessmentSequence).toBeDefined();
+    expect(firstModelRequestSequence).toBeDefined();
+    expect(assessmentSequence!).toBeLessThan(firstModelRequestSequence!);
   });
   it('retains compact mutation effects separately from the disposable raw event window', async () => {
     const registry = new StudioAgentToolRegistry();
