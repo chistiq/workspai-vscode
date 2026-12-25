@@ -13,7 +13,7 @@
 
 # Workspai VS Code v0.53.2
 
-Prepared December 24, 2026. **Publication status: Prepared for publication.**
+Published December 25, 2026. **Publication status: Published.**
 
 This patch updates the extension's pinned Workspai CLI from 0.86.0 to 0.86.2.
 It refreshes the official npm package closure, mirrored CLI contracts, and the
@@ -82,9 +82,8 @@ available when the active host and settings expose them.
 
 Release checks cover CLI release-policy and npm-closure parity, shared contract
 parity, Assistant knowledge integrity, focused task-context routing tests, AI
-provider tool-action tests, typecheck, and packaging. Publication remains
-pending until the complete release gate passes and the Marketplace release is
-made.
+provider tool-action tests, typecheck, and packaging. The v0.53.2 release was
+published on December 25, 2026.
 
 ## Install
 

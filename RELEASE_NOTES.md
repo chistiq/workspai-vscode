@@ -1,8 +1,8 @@
 # Release Notes
 
-## v0.53.2 (December 24, 2026)
+## v0.53.2 (December 25, 2026)
 
-**Publication status: Prepared for publication.**
+**Publication status: Published.**
 
 This patch updates the bundled Workspai CLI runtime to 0.86.2 and synchronizes
 its official npm dependency closure, contracts, and Assistant knowledge. It
